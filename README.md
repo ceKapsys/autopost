@@ -4,13 +4,14 @@ A private, zero-cost scheduler and comment manager for the owner's own Facebook 
 professional accounts. Claude drafts through a connector; a person approves everything in the dashboard.
 
 - [Setup](docs/SETUP.md)
+- [Meta setup and visibility test](docs/META_SETUP.md)
 - [Limits and platform facts](docs/LIMITS.md)
 
 | Phase | State |
 |---|---|
 | 1. Foundation: database, security rules, login, dashboard shell | Built |
-| 2. Scheduling with a mock platform | Next |
-| 3. Facebook and Instagram publishing | |
+| 2. Scheduling with a mock platform | Built |
+| 3. Facebook and Instagram publishing | Next, after the [Meta visibility test](docs/META_SETUP.md) |
 | 4. Comments | |
 | 5. MCP server | |
 | 6. Deployment | |
@@ -31,3 +32,13 @@ Only a dashboard sign-in can approve. A token issued to an OAuth client such as 
 and has no direct access to any table. The workers' secret key cannot approve either; the one exception is an
 FAQ rule the owner has switched to auto-send, and the database rechecks that rule before sending.
 Any edit removes the approval, and approving needs the revision shown on screen.
+
+## How a post is published at most once
+
+Every minute the database checks for due, approved posts and starts `publish-worker` only if there is work.
+The steps are at the top of `supabase/migrations/*_scheduling.sql`. In short: one worker claims a post, records
+that it is about to publish, publishes, then records the result. If the answer never arrives, the post becomes
+"Check needed". The worker then only looks for it, and only a person can decide to send it again.
+
+Test accounts publish nowhere. These words in a post's text make a test account misbehave: `[mock:temporary]`,
+`[mock:permanent]`, `[mock:lost]` (published, but no answer) and `[mock:silent]` (not published, no answer).

@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 import type { Load } from './lib/useLoad'
 
-export function Page({ title, children }: { title: string; children: ReactNode }) {
+export function Page({ title, wide, children }: { title: string; wide?: boolean; children: ReactNode }) {
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-4 px-4 py-5">
+    <main className={`mx-auto w-full space-y-4 px-4 py-5 ${wide ? 'max-w-6xl' : 'max-w-3xl'}`}>
       <h1 className="text-2xl font-semibold">{title}</h1>
       {children}
     </main>

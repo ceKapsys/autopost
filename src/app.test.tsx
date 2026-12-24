@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({
   session: null as null | { user: { id: string } }, owner: true, paused: false, fail: '' as string,
-  updates: [] as unknown[],
+  updates: [] as unknown[], rows: {} as Record<string, unknown[]>, calls: [] as unknown[],
 }))
 
 vi.mock('./lib/supabase', async () => {
@@ -14,7 +14,7 @@ vi.mock('./lib/supabase', async () => {
     const result = () => {
       if (state.fail === table) return { data: null, count: null, error: { message: 'Boom' } }
       if (change) { state.updates.push(change); Object.assign(state, change) }
-      return { data: table === 'app_settings' ? { paused: state.paused } : [], count: 0, error: null }
+      return { data: table === 'app_settings' ? { paused: state.paused } : state.rows[table] ?? [], count: 0, error: null }
     }
     const q: any = new Proxy({}, {
       get: (_t, k) => {
@@ -29,7 +29,10 @@ vi.mock('./lib/supabase', async () => {
     run: async (p: any) => { const { data, error } = await p; if (error) throw new Error(error.message); return data },
     supabase: {
       from: query,
-      rpc: async () => ({ data: state.owner, error: null }),
+      rpc: async (fn: string, args?: unknown) => {
+        if (fn !== 'am_i_owner') state.calls.push([fn, args])
+        return { data: fn === 'am_i_owner' ? state.owner : null, error: null }
+      },
       auth: {
         getSession: async () => ({ data: { session: state.session } }),
         onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
@@ -41,9 +44,10 @@ vi.mock('./lib/supabase', async () => {
 })
 
 import { App } from './App'
+import { moveToDay } from './screens/Calendar'
 const open = (path = '/') => render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
 
-beforeEach(() => Object.assign(state, { session: { user: { id: 'u' } }, owner: true, paused: false, fail: '', updates: [] }))
+beforeEach(() => Object.assign(state, { session: { user: { id: 'u' } }, owner: true, paused: false, fail: '', updates: [], rows: {}, calls: [] }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 it('asks for sign-in and explains a wrong password', async () => {
@@ -95,4 +99,26 @@ it('shows empty and error states', async () => {
   state.fail = 'post_targets'
   open()
   await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy())
+})
+
+const waiting = (id: string, problem: string | null, revision = 1) => ({
+  id, post_id: `post-${id}`, account_id: 'a', final_text: `Text ${id}`, scheduled_at: '2026-12-24T14:10:00Z',
+  status: 'pending_approval', revision, last_error: null, problem,
+  accounts: { id: 'a', name: 'Page', platform: 'facebook', brands: { id: 'b', name: 'B', timezone: 'Asia/Dhaka' } },
+  posts: { title: '', link_url: null, created_by: 'claude', post_media: [] },
+})
+
+it('approves exactly the versions on screen, and never one with a problem', async () => {
+  state.rows.post_targets = [waiting('1', null, 4), waiting('2', 'Fill in the parts marked [CONFIRM].'), waiting('3', null, 7)]
+  open('/approvals')
+  await userEvent.click(await screen.findByLabelText('Select all that are ready'))
+  const single = screen.getAllByRole('button', { name: 'Approve' }) as HTMLButtonElement[]
+  expect(single.map(b => b.disabled)).toEqual([false, true, false])
+  await userEvent.click(screen.getByRole('button', { name: 'Approve 2 selected' }))
+  expect(state.calls).toEqual([['approve_targets', { items: [{ id: '1', revision: 4 }, { id: '3', revision: 7 }] }]])
+})
+
+it('moves a post to another day at the same local time', () => {
+  expect(moveToDay('2026-12-24T14:10:00Z', '2026-12-30', 'Asia/Dhaka')).toBe('2026-12-30T14:10:00.000Z')
+  expect(moveToDay('2027-03-14T01:10:00Z', '2027-03-14', 'America/New_York')).toBe('2027-03-15T00:10:00.000Z')
 })

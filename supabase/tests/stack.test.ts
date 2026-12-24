@@ -50,7 +50,7 @@ describe.skipIf(!local)('real stack', () => {
     claude = asOAuthClient(owner)
     brand = (await api('/rest/v1/brands?select=id', owner, { body: { name: 'Stack test' } })).body[0].id
     const account = (await service('/rest/v1/accounts?select=id',
-      { body: { brand_id: brand, platform: 'instagram', platform_id: randomUUID(), name: 'IG' } })).body[0].id
+      { body: { brand_id: brand, platform: 'facebook', platform_id: randomUUID(), name: 'Page' } })).body[0].id
     post = (await api('/rest/v1/posts?select=id', owner, { body: { brand_id: brand, base_text: 'হ্যালো' } })).body[0].id
     target = (await api('/rest/v1/post_targets?select=id', owner,
       { body: { post_id: post, account_id: account, final_text: 'হ্যালো', scheduled_at: '2030-01-01T00:00:00Z' } })).body[0].id

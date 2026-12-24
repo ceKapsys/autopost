@@ -458,6 +458,13 @@
     }
   },
 
+  "functions": {
+    "publish-worker": {
+      // Called by the database timer, which proves itself with its own secret header.
+      "verify_jwt": false
+    }
+  },
+
   "edge_runtime": {
     "enabled": true,
     // Supported request policies: `oneshot`, `per_worker`.

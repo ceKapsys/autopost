@@ -1,49 +1,79 @@
 import type { ReactNode } from 'react'
-import { DEFAULT_TIMEZONE } from '../config'
+import { Link } from 'react-router'
 import { run, supabase } from '../lib/supabase'
-import { formatInZone } from '../lib/time'
+import { type Target, TARGET_COLUMNS } from '../lib/types'
+import { useAction } from '../lib/useAction'
 import { useLoad } from '../lib/useLoad'
-import { Empty, Loaded, Page } from '../ui'
-
-type Target = {
-  id: string
-  final_text: string
-  scheduled_at: string | null
-  status: string
-  last_error: string | null
-  accounts: { name: string; platform: string; brands: { timezone: string } }
-}
-const COLUMNS = 'id, final_text, scheduled_at, status, last_error, accounts(name, platform, brands(timezone))'
+import { PostCard } from '../PostCard'
+import { Empty, ErrorNote, Loaded, Page } from '../ui'
 
 async function loadToday() {
-  const targets = () => supabase.from('post_targets').select(COLUMNS)
-  const [waiting, failed, next, replies, accounts] = await Promise.all([
-    run(targets().eq('status', 'pending_approval').order('scheduled_at').limit(20).overrideTypes<Target[], { merge: false }>()),
+  const targets = () => supabase.from('post_targets').select(TARGET_COLUMNS)
+  const [failed, next, waiting, replies, accounts] = await Promise.all([
     run(targets().in('status', ['failed', 'needs_check']).order('updated_at', { ascending: false }).limit(20).overrideTypes<Target[], { merge: false }>()),
-    run(targets().eq('status', 'approved').order('scheduled_at').limit(5).overrideTypes<Target[], { merge: false }>()),
+    run(targets().in('status', ['approved', 'publishing']).order('scheduled_at').limit(5).overrideTypes<Target[], { merge: false }>()),
+    supabase.from('post_targets').select('id', { count: 'exact', head: true }).eq('status', 'pending_approval'),
     supabase.from('reply_drafts').select('id', { count: 'exact', head: true }).eq('status', 'pending_approval'),
-    supabase.from('accounts').select('id', { count: 'exact', head: true }).neq('status', 'active'),
+    supabase.from('accounts').select('id', { count: 'exact', head: true }).eq('status', 'needs_reconnect'),
   ])
-  if (replies.error) throw new Error(replies.error.message || 'Could not load replies')
-  if (accounts.error) throw new Error(accounts.error.message || 'Could not load accounts')
-  return { waiting, failed, next, replies: replies.count ?? 0, reconnect: accounts.count ?? 0 }
+  for (const r of [waiting, replies, accounts]) if (r.error) throw new Error(r.error.message || 'Could not load Today')
+  return { failed, next, waiting: waiting.count ?? 0, replies: replies.count ?? 0, reconnect: accounts.count ?? 0 }
 }
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 export function Today() {
   const load = useLoad(loadToday)
+  const { busy, error, act } = useAction()
+  const settle = (t: Target, was_published: boolean) => act(async () => {
+    await run(supabase.rpc('resolve_check', { target_id: t.id, was_published }))
+    await load.reload()
+  })
+  const dismiss = (t: Target) => act(async () => {
+    await run(supabase.rpc('set_target_status', { target_id: t.id, new_status: 'cancelled' }))
+    await load.reload()
+  })
+
   return (
     <Page title="Today">
+      {error && <ErrorNote text={error} />}
       <Loaded load={load}>
         {d => (
           <>
             {d.reconnect > 0 && (
               <p className="rounded-xl bg-wait-soft p-4 text-wait">{plural(d.reconnect, 'account needs', 'accounts need')} reconnecting.</p>
             )}
-            <Section title="Failures" items={d.failed} empty="No failures" />
-            <Section title="Waiting for approval" items={d.waiting} empty="No posts waiting">
+            <Section title="Waiting for approval" empty="No posts waiting">
+              {d.waiting > 0 && (
+                <Link to="/approvals" className="card flex min-h-11 items-center justify-between gap-3 font-medium">
+                  {plural(d.waiting, 'post', 'posts')} to review <span className="text-brand">Review</span>
+                </Link>
+              )}
               {d.replies > 0 && <p className="card">{plural(d.replies, 'reply is', 'replies are')} waiting for approval.</p>}
             </Section>
-            <Section title="Next posts" items={d.next} empty="Nothing scheduled" />
+            <Section title="Failures" empty="No failures">
+              {d.failed.map(t => (
+                <PostCard key={t.id} target={t}>
+                  {t.status === 'needs_check' ? (
+                    <>
+                      <p>Look at {t.accounts.name}. Is this post there?</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button className="btn" disabled={busy} onClick={() => void settle(t, true)}>Yes, it was published</button>
+                        <button className="btn" disabled={busy} onClick={() => void settle(t, false)}>No, it is not there</button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      <Link className="btn btn-primary" to={`/compose/${t.post_id}`}>Fix and reschedule</Link>
+                      <button className="btn" disabled={busy} onClick={() => void dismiss(t)}>Don't publish</button>
+                    </div>
+                  )}
+                </PostCard>
+              ))}
+            </Section>
+            <Section title="Next posts" empty="Nothing scheduled">
+              {d.next.map(t => <PostCard key={t.id} target={t} />)}
+            </Section>
           </>
         )}
       </Loaded>
@@ -51,27 +81,12 @@ export function Today() {
   )
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-
-function Section({ title, items, empty, children }: {
-  title: string; items: Target[]; empty: string; children?: ReactNode
-}) {
+function Section({ title, empty, children }: { title: string; empty: string; children: ReactNode }) {
+  const some = [children].flat(2).some(Boolean)
   return (
     <section className="space-y-2">
       <h2 className="text-lg font-semibold">{title}</h2>
-      {items.length === 0 && !children && <Empty title={empty} />}
-      {items.map(t => (
-        <article key={t.id} className="card">
-          <p className="text-sm text-muted">
-            {t.accounts.name} · {t.scheduled_at
-              ? formatInZone(t.scheduled_at, t.accounts.brands.timezone || DEFAULT_TIMEZONE) : 'No time set'}
-          </p>
-          <p className="mt-1 line-clamp-3 break-words whitespace-pre-line">{t.final_text || 'No text'}</p>
-          {t.status === 'needs_check' && <p className="mt-2 text-wait">Check the platform: this may already be published.</p>}
-          {t.last_error && <p className="mt-2 text-stop">{t.last_error}</p>}
-        </article>
-      ))}
-      {children}
+      {some ? children : <Empty title={empty} />}
     </section>
   )
 }

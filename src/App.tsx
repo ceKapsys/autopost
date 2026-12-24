@@ -6,6 +6,9 @@ import { configured, run, supabase } from './lib/supabase'
 import { useLoad } from './lib/useLoad'
 import { Login } from './Login'
 import { PauseButton, PausedBanner, PauseProvider } from './Pause'
+import { Approvals } from './screens/Approvals'
+import { Calendar } from './screens/Calendar'
+import { Compose } from './screens/Compose'
 import { Settings } from './screens/Settings'
 import { Today } from './screens/Today'
 import { Empty, Loaded, Page } from './ui'
@@ -46,9 +49,10 @@ export function App() {
         <Routes>
           <Route element={<Shell />}>
             <Route index element={<Today />} />
-            <Route path="calendar" element={<Later title="Calendar" phase={2} what="Week and month views" />} />
-            <Route path="compose" element={<Later title="Compose" phase={2} what="Writing and previewing posts" />} />
-            <Route path="approvals" element={<Later title="Approvals" phase={2} what="Approving, editing and rejecting posts" />} />
+            <Route path="calendar" element={<Calendar />} />
+            <Route path="compose" element={<Compose key="new" />} />
+            <Route path="compose/:id" element={<Compose />} />
+            <Route path="approvals" element={<Approvals />} />
             <Route path="comments" element={<Later title="Comments" phase={4} what="The comment inbox and replies" />} />
             <Route path="settings" element={<Settings />} />
             <Route path="*" element={<Page title="Page not found"><NavLink className="btn" to="/">Go to Today</NavLink></Page>} />

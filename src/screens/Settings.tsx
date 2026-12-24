@@ -2,6 +2,7 @@ import { type FormEvent, useState } from 'react'
 import { DEFAULT_TIMEZONE } from '../config'
 import { run, supabase } from '../lib/supabase'
 import { message, useLoad } from '../lib/useLoad'
+import { Accounts } from './Accounts'
 import { Empty, ErrorNote, Loaded, Page, Switch } from '../ui'
 
 export type Brand = {
@@ -35,8 +36,8 @@ export function Settings() {
           </>
         )}
       </Loaded>
-      <h2 className="pt-4 text-lg font-semibold">Accounts, schedule, FAQ rules and usage</h2>
-      <Empty title="Not built yet">Schedule arrives in Phase 2, accounts in Phase 3, FAQ rules in Phase 4 and usage in Phase 6.</Empty>
+      <h2 className="pt-4 text-lg font-semibold">FAQ rules and usage</h2>
+      <Empty title="Not built yet">FAQ rules arrive in Phase 4 and the usage page in Phase 6.</Empty>
       <button className="btn" onClick={() => void supabase.auth.signOut()}>Sign out</button>
     </Page>
   )
@@ -79,6 +80,7 @@ function BrandCard({ brand, saved }: { brand: Brand; saved: () => Promise<void> 
       <Switch label="Sensitive mode" hint="Health-related comments are never answered automatically"
         checked={brand.sensitive_mode} disabled={busy} onChange={v => void set({ sensitive_mode: v })} />
       {error && <ErrorNote text={error} />}
+      <Accounts brandId={brand.id} />
     </section>
   )
 }
