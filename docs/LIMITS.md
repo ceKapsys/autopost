@@ -1,7 +1,8 @@
 # Limits and platform facts
 
 Checked **24 December 2026** against official pages unless a row says otherwise.
-Re-check before Phases 3 and 6. The Claude and OAuth rows were checked again for Phase 5 on 24 December 2026.
+Re-check before Phase 3. The Claude rows were checked again for Phase 5, and the hosting and Supabase rows for Phase 6,
+on the same day.
 
 Status: **Confirmed** = stated in official docs. **Conflict** = official pages disagree.
 **Unconfirmed** = no official statement; needs a real test.
@@ -18,6 +19,11 @@ the build is a plain static site and the Cloudflare headers file is already incl
 |---|---|---|---|
 | Vercel Hobby: "You shall only use the Services under a Hobby plan for your personal or non-commercial use." | Confirmed | [Terms, section 4](https://vercel.com/legal/terms) | Not usable for a business deployment |
 | The fair-use page (updated 2026-12-15) no longer states that rule; it lists usage only (100 GB transfer/month) | Confirmed | [Fair use](https://vercel.com/docs/limits/fair-use-guidelines) | Rely on the Terms, not this page |
+| Going over a Hobby limit pauses the site; it is not charged | Confirmed | [Hobby plan](https://vercel.com/docs/plans/hobby), [Fair use](https://vercel.com/docs/limits/fair-use-guidelines) | No surprise bill |
+| New projects start with "Standard Protection", which "protects all domains except production domains" | Confirmed | [Deployment protection](https://vercel.com/docs/deployment-protection) | Use the main address; `npm run check` confirms it opens without a Vercel login |
+| Environment values apply only to the next deployment | Confirmed | [Environment variables](https://vercel.com/docs/environment-variables) | Deploy again after changing one |
+| Hobby can roll back only to the previous deployment | Confirmed | [Rollback](https://vercel.com/docs/cli/rollback) | In the runbook |
+| Whether the CLI skips files listed in `.gitignore` | Unconfirmed; not stated | [Build features](https://vercel.com/docs/builds/build-features) | Backups are saved outside the project folder, so they can never be uploaded |
 | Hobby content may be used for AI model training unless opted out in settings | Confirmed | [Terms, section 3](https://vercel.com/legal/terms) | Opt out if Vercel is chosen |
 | Cloudflare's self-serve agreement allows companies and other entities; no non-commercial restriction found for free services | Confirmed (no restriction found) | [Terms](https://www.cloudflare.com/terms/) | Usable for business |
 | Cloudflare's plans page describes Free as "for personal or hobby projects that aren't business-critical" | Confirmed; reads as positioning, not a term of use | [Plans](https://www.cloudflare.com/plans/) | Accept that Free has no uptime promise |
@@ -34,6 +40,10 @@ the build is a plain static site and the Cloudflare headers file is already incl
 | Paused after low "user database activity" over 7 days; warning email about a week before; restorable for 1 year | Confirmed | [Pausing](https://supabase.com/docs/guides/platform/free-project-pausing) | See the next row |
 | Whether `pg_cron` alone counts as activity | Unconfirmed | No official statement found | Comment sync makes real API requests every 10 minutes, which should count; no guarantee |
 | No automatic backups; logs kept 1 day | Confirmed | [Pricing](https://supabase.com/pricing) | Own backup script and `audit_log` are required |
+| Free users are told to export their data themselves; a database backup does not include Storage files | Confirmed | [Backups](https://supabase.com/docs/guides/platform/backups) | `npm run backup` saves both |
+| Over the 500 MB database quota, requests can be refused with status 402. At 95% of the 2 GB disk, the database becomes read-only | Confirmed | [Database size](https://supabase.com/docs/guides/platform/database-size) | The dashboard warns at 70% |
+| Function calls count "regardless of the response status code" | Confirmed | [Invocations](https://supabase.com/docs/guides/platform/manage-your-usage/edge-function-invocations) | Strangers' refused calls count too, so Supabase's figure can be higher than ours |
+| Data transfer is shown only in Supabase | Confirmed | [Usage page](https://supabase.com/dashboard/org/_/usage) | Linked from the dashboard's usage page |
 | Cron runs from every second to yearly; up to 8 jobs at once | Confirmed | [Cron](https://supabase.com/docs/guides/cron) | One-minute check is fine |
 | `pg_net` is in beta, asynchronous, 2 s default timeout, responses kept 6 hours | Confirmed | [pg_net](https://supabase.com/docs/guides/database/extensions/pg_net) | Treat a call as a nudge; the database row is the source of truth |
 | Request headers wait in a table that any database login role can read until `pg_net` sends them | Confirmed | [Scheduling functions](https://supabase.com/docs/guides/functions/schedule-functions) | The timer sends a separate worker-only secret, never the project's secret key |
@@ -104,10 +114,12 @@ and media kept about 3 weeks (2 weeks planned ahead plus 7 days). These are calc
 |---|---|---|---|---|
 | Function calls | 500,000 | about 10,000 (4,464 comment syncs, plus publishing, replies and MCP) | 2% | Yes |
 | File storage | 1 GB | about 330 MB at peak | 33% | Yes, for one brand |
-| Egress | 5 GB | about 1.5 GB (each file fetched about 3 times) | 30% | Yes |
-| Database | 500 MB | under 50 MB if cron history is pruned | 10% | Yes |
+| Egress | 5 GB | about 2 GB (each file fetched about 4 times, once of them for the backup) | 40% | Yes |
+| Database | 500 MB | 44 MB when new, then under 3 MB a month (1,000 comments took 0.7 MB; both measured on the local stack) | 16% after a year | Yes |
 | Instagram publishing | 50 per day (lower figure) | 1 per day | 2% | Yes |
 | Instagram API calls | 4,800 × impressions per day | about 1,600 per day (10 posts every 10 minutes) | 33% at 1 impression | Yes, unless the account has none |
+
+Backups fetch each photo and video once, not every week.
 
 Storage passes 50% with a second brand posting at the same rate, or about three 50 MB videos a week.
 Ways to stay under: compress videos, upload closer to the publish date, or delete media sooner than 7 days.

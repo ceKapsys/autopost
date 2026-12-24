@@ -10,7 +10,7 @@ Do this once. Never paste a password, secret key or token into a chat with Claud
 
 ## 2. Create the tables
 
-You need Node 22 or later. In this repository on your computer:
+You need Node 22.18 or later. In this repository on your computer:
 
 ```bash
 npm install
@@ -62,33 +62,17 @@ reach your Approvals screen.
 npm run dev
 ```
 
-Open <http://localhost:5173>, sign in, and add a brand in Settings. Hosting on Vercel comes in Phase 6.
+Open <http://localhost:5173>, sign in, and add a brand in Settings.
 
 ## 6. Turn on publishing
 
-After each new phase, update the database first:
+Send the server functions to your project:
 
 ```bash
-npx supabase db push
+npx supabase functions deploy --no-verify-jwt
 ```
 
-Then send the workers to your project, one command at a time:
-
-```bash
-npx supabase functions deploy publish-worker
-```
-
-```bash
-npx supabase functions deploy comments-sync
-```
-
-```bash
-npx supabase functions deploy reply-worker
-```
-
-```bash
-npx supabase functions deploy mcp --no-verify-jwt
-```
+The flag lets the timer and Claude reach them. Each function then checks its caller itself and refuses strangers.
 
 In **SQL Editor**, tell the timer where the workers are. Use your own project URL, with no slash at the end:
 
@@ -104,9 +88,64 @@ show as Published in the Calendar within two minutes. Test accounts publish nowh
 To try comments, add an FAQ rule in Settings, open **Comments > Try it with a test comment**, add one, then press
 **Check now**.
 
-## 7. Connect Claude
+## 7. Put the dashboard online
 
-Follow [DUET_SETUP.md](DUET_SETUP.md).
+This gives you an address you can open on your phone. Your dashboard login protects it. Vercel's free **Hobby** plan is for personal,
+non-commercial use. If this ever promotes a business, use Cloudflare instead (see the [runbook](RUNBOOK.md)).
+
+If you already did step 1 of [META_SETUP.md](META_SETUP.md), the project exists: skip the first command.
+
+```bash
+npx vercel link
+```
+
+Add the two values from `.env.local`. Each command asks for its value. Both are safe to publish; never enter a key
+that starts with `sb_secret_`.
+
+```bash
+npx vercel env add VITE_SUPABASE_URL --environment production
+```
+
+```bash
+npx vercel env add VITE_SUPABASE_PUBLISHABLE_KEY --environment production
+```
+
+```bash
+npx vercel --prod
+```
+
+A changed value only takes effect after you deploy again.
+
+Then, in Supabase, open **Authentication > URL Configuration** and set **Site URL** to your address, such as
+`https://YOUR-SITE.vercel.app`, with no slash at the end.
+
+Open the address on your phone, sign in, and add it to your home screen.
+
+## 8. Connect Claude
+
+Follow [DUET_SETUP.md](DUET_SETUP.md). You can also do this later.
+
+## 9. Check everything
+
+This looks at your site and project from outside, as a stranger would. It uses no password and changes nothing.
+
+```bash
+npm run check -- https://YOUR-SITE.vercel.app
+```
+
+Every line should say `ok`. A line that says `FAILED` names the step to fix. If you skipped step 8, the last line
+fails until you do it.
+
+## 10. Make the first backup
+
+Supabase makes no backups on the Free plan, so this is your only copy.
+
+```bash
+npm run backup
+```
+
+It asks for your dashboard login. The [runbook](RUNBOOK.md) covers the weekly routine, restoring, and what to do when
+something goes wrong.
 
 ## If something is wrong
 
@@ -116,4 +155,5 @@ Follow [DUET_SETUP.md](DUET_SETUP.md).
 | "This address is not on the allow list" | Step 3 was skipped or the address differs, or the email is not confirmed |
 | An approved post stays "Late" | Something is paused, the account is disconnected, or step 6 is incomplete. **Edge Functions > publish-worker > Logs** shows whether the worker ran |
 | "Check now" shows no new comments | See **Edge Functions > comments-sync > Logs**. An account is checked at most once a minute this way |
+| `npm run check` reports a hosting login | Use the address without random letters. If it still asks, see **Settings > Deployment Protection** in Vercel |
 | "Wrong email or password" | Check step 4.3; set a new password from **Authentication > Users** |

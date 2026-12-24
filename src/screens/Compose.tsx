@@ -1,6 +1,7 @@
 import { type ChangeEvent, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { type Brand, BrandScope, useBrand } from '../Brand'
+import { LIMITS, MB, NEARLY_FULL } from '../config'
 import { type Media, MEDIA_COLUMNS, uploadMedia } from '../lib/media'
 import { run, supabase } from '../lib/supabase'
 import { formatInZone, toLocal, toUtc } from '../lib/time'
@@ -21,7 +22,6 @@ type Form = { title: string; text: string; link: string; media: Media[]; version
 type Loaded = { brand: Brand; accounts: Account[]; form: Form; slots: Record<string, string[]>; storage: number }
 
 const LIMIT = { facebook: 63206, instagram: 2200 }
-const STORAGE_LIMIT = 1024 ** 3 // Supabase Free
 const ACCOUNT_COLUMNS = 'id, name, platform, status, is_test'
 
 export function Compose() {
@@ -120,7 +120,7 @@ function Editor({ id, data, saved }: { id?: string; data: Loaded; saved?: () => 
 
   const locked = accounts.some(a => LOCKED.includes(form.versions[a.id]?.status as Status))
   const chosen = accounts.filter(a => form.versions[a.id].on)
-  const used = data.storage / STORAGE_LIMIT
+  const used = data.storage / LIMITS.storage
 
   async function addFiles(e: ChangeEvent<HTMLInputElement>) {
     const files = [...e.target.files ?? []]
@@ -210,9 +210,9 @@ function Editor({ id, data, saved }: { id?: string; data: Loaded; saved?: () => 
           </label>
         )}
         {uploadErrors.map(e => <ErrorNote key={e} text={e} />)}
-        <p className={`text-sm ${used >= 0.7 ? 'text-stop' : 'text-muted'}`}>
-          Storage: {Math.round(data.storage / 1024 ** 2)} MB of 1,024 MB used.
-          {used >= 0.7 && ' Nearly full: use smaller videos, or wait for published files to be removed.'}
+        <p className={`text-sm ${used >= NEARLY_FULL ? 'text-stop' : 'text-muted'}`}>
+          Storage: {Math.round(data.storage / MB)} MB of 1,024 MB used.
+          {used >= NEARLY_FULL && ' Nearly full: use smaller videos, or wait for published files to be removed.'}
         </p>
       </fieldset>
 

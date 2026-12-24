@@ -1,0 +1,185 @@
+# Runbook
+
+Never paste a password, secret key, token or backup file into a chat with Claude.
+
+"SQL Editor" means the one in your [Supabase project](https://supabase.com/dashboard).
+
+## Every week
+
+1. On your computer, in this repository:
+
+   ```bash
+   npm run backup
+   ```
+
+   It asks for your dashboard login and saves to `PostPilot-backups` in your home folder. Copy that folder to a second
+   place you trust, such as an encrypted drive. It holds people's names and comments, so never put it in this public
+   repository.
+2. Open **Today** in the dashboard. It tells you about failures, accounts to reconnect, a late backup, and any free
+   limit that is 70% used.
+
+Once a month, look at data transfer on [Supabase's usage page](https://supabase.com/dashboard/org/_/usage). It is the one
+limit the dashboard cannot see.
+
+## Stop everything now
+
+Press **Pause everything** on any screen. If the dashboard does not open, run this in the SQL Editor:
+
+```sql
+update public.app_settings set paused = true;
+```
+
+A post that is being sent at that moment may still go out. Nothing new starts.
+
+**Before you press Resume**, look at **Calendar** for approved posts whose time has passed. They go out as soon as you
+resume. Move or reject the ones you no longer want.
+
+## Something went wrong with a post or reply
+
+| You see | Do this |
+|---|---|
+| **Check needed** | The answer from the platform was lost. Look at the account, then answer the question on **Today**. Nothing is sent again unless you decide so |
+| **Failed** | Read the reason, then choose **Fix and reschedule** |
+| **Late** | Something is paused, or an account needs reconnecting. If neither, look at **Edge Functions > publish-worker > Logs** in Supabase |
+| No new comments | **Edge Functions > comments-sync > Logs** |
+| Many things at once | Run `npm run check -- https://YOUR-SITE.vercel.app`. It names what is broken |
+
+## Someone may have your login
+
+1. Lock everyone out, including yourself. This works at once, even for a session that is already open:
+
+   ```sql
+   delete from private.allowed_emails;
+   ```
+
+   Posts and replies you already approved still go out. Run the pause command above too if you want to stop them.
+2. End every session, Claude's included:
+
+   ```sql
+   delete from auth.sessions;
+   ```
+
+3. In **Authentication > Users**, set a new password.
+4. Let yourself back in, with your own address in lower case:
+
+   ```sql
+   insert into private.allowed_emails values ('you@example.com');
+   ```
+
+5. Check **Approvals**, **Calendar** and the FAQ rules before you resume. The `audit_log` table in **Table Editor** shows
+   every change and who made it.
+6. Connect Claude again from [DUET_SETUP.md](DUET_SETUP.md), step 3.
+
+If only Claude is the worry, use **Settings > Claude > Disconnect Claude**. It works at once.
+
+If the timer's own secret may have leaked, replace it. Nothing else needs changing:
+
+```sql
+select vault.update_secret((select id from vault.secrets where name = 'worker_secret'),
+  replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''));
+```
+
+## Restore a backup
+
+A backup goes into a **new, empty** Supabase project, so restoring can never overwrite anything. The Free plan allows two
+projects. Do this too if you only want to practise, then delete the practice project.
+
+1. Pause the old project's posts, if it still works, so that both do not run at once.
+2. Do steps 1 to 6 of [SETUP.md](SETUP.md) with the new project. In step 5, put the **new** address and key into
+   `.env.local`. Do not add a brand.
+3. Send the backup. Use the newest file, and keep the `media` folder next to it:
+
+   ```bash
+   npm run restore -- "PATH/TO/PostPilot-backups/2026-12-25T04-13-00.json"
+   ```
+
+4. In the **new** project's SQL Editor:
+
+   ```sql
+   select private.restore_backup();
+   ```
+
+   It answers with how many brands, posts and comments came back.
+5. Everything is paused, nothing is approved, and automatic replies are off. That is on purpose: a post may have gone
+   out after the backup was made. Restored posts carry a note and must be approved one by one. **Look at the account
+   first**, then approve or reject each one.
+6. Reconnect your real accounts. Tokens are never in a backup.
+7. If you are moving for good: replace both values in Vercel, deploy, set the Site URL and connect Claude (steps 7 to 9
+   of SETUP.md). To replace a value, add `--force` to the `npx vercel env add` command.
+8. Turn automatic replies back on in Settings, then press **Resume**.
+
+## Install a new version
+
+Make a backup first. Then, one at a time:
+
+```bash
+git pull
+```
+
+```bash
+npm install
+```
+
+```bash
+npx supabase db push
+```
+
+```bash
+npx supabase functions deploy --no-verify-jwt
+```
+
+```bash
+npx vercel --prod
+```
+
+```bash
+npm run check -- https://YOUR-SITE.vercel.app
+```
+
+If the new dashboard misbehaves, go back to the previous one. This does not undo database changes.
+
+```bash
+npx vercel rollback
+```
+
+## Supabase paused the project
+
+Free projects with little activity for 7 days are paused, after a warning email. Checking comments every 10 minutes should
+prevent this once an account is connected, but Supabase does not promise it.
+
+Open the project in Supabase and choose **Resume project**. This is possible for a year. Posts you approved for the time
+in between go out as soon as it is back, so be ready to press **Pause everything**.
+
+## Running out of space
+
+| Limit | What to do |
+|---|---|
+| Photos and videos | Use shorter or smaller videos, and add them closer to their date. Files are removed 7 days after publishing |
+| Database | Tell me. It should take years to fill at the expected use, so something is probably wrong |
+| Function calls | Look at **Edge Functions** in Supabase to see which one is called so often |
+| Data transfer | Use fewer or smaller videos until the next billing month |
+
+Do not add a card or upgrade to get past a limit unless you decide to pay. Nothing here needs it.
+
+## Move to Cloudflare
+
+Do this before using the dashboard for a business. The files are the same; only the host changes.
+
+```bash
+npm run build
+```
+
+```bash
+npx wrangler login
+```
+
+```bash
+npx wrangler pages project create YOUR-SITE --production-branch main
+```
+
+```bash
+npx wrangler pages deploy dist --project-name YOUR-SITE --branch main
+```
+
+The build uses the two values in `.env.local`. Then set the new address as **Site URL** in Supabase, update the three
+legal links in your Meta app, run the check with the new address, and delete the Vercel project.

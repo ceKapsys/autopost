@@ -31,7 +31,7 @@ describe.skipIf(!local)('real stack', () => {
   const status = async () => (await db.query('select status from post_targets where id = $1', [target])).rows[0].status
 
   const CALLBACK = 'https://claude.ai/api/mcp/auth_callback'
-  const MCP = new URL(`${API_URL}/functions/v1/mcp`)
+  const MCP = new URL('/functions/v1/mcp', API_URL ?? 'http://127.0.0.1')
   let clientId: string, tokens: StoredOAuthTokens | undefined
 
   /** Connects the way Claude does: finds the sign-in page from the server's own 401, then the owner allows it. */

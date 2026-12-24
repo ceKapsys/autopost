@@ -5,13 +5,15 @@ import { type Target, TARGET_COLUMNS } from '../lib/types'
 import { useAction } from '../lib/useAction'
 import { useLoad } from '../lib/useLoad'
 import { PostCard } from '../PostCard'
+import { loadUsage, warnings } from './Usage'
 import { Empty, ErrorNote, Loaded, Page } from '../ui'
 
 async function loadToday() {
   const targets = () => supabase.from('post_targets').select(TARGET_COLUMNS)
-  const [failed, next, waiting, replies, accounts, stuck, flagged] = await Promise.all([
+  const [failed, next, notes, waiting, replies, accounts, stuck, flagged] = await Promise.all([
     run(targets().in('status', ['failed', 'needs_check']).order('updated_at', { ascending: false }).limit(20).overrideTypes<Target[], { merge: false }>()),
     run(targets().in('status', ['approved', 'publishing']).order('scheduled_at').limit(5).overrideTypes<Target[], { merge: false }>()),
+    loadUsage().then(warnings, () => []), // the usage page shows its own error; Today must still open
     supabase.from('post_targets').select('id', { count: 'exact', head: true }).eq('status', 'pending_approval'),
     supabase.from('reply_drafts').select('id', { count: 'exact', head: true }).eq('status', 'pending_approval'),
     supabase.from('accounts').select('id', { count: 'exact', head: true }).eq('status', 'needs_reconnect'),
@@ -19,7 +21,7 @@ async function loadToday() {
     supabase.from('comments').select('id', { count: 'exact', head: true }).eq('status', 'flagged'),
   ])
   for (const r of [waiting, replies, accounts, stuck, flagged]) if (r.error) throw new Error(r.error.message || 'Could not load Today')
-  return { failed, next, waiting: waiting.count ?? 0, replies: replies.count ?? 0, reconnect: accounts.count ?? 0,
+  return { failed, next, notes, waiting: waiting.count ?? 0, replies: replies.count ?? 0, reconnect: accounts.count ?? 0,
     stuck: stuck.count ?? 0, flagged: flagged.count ?? 0 }
 }
 
@@ -46,6 +48,7 @@ export function Today() {
             {d.reconnect > 0 && (
               <p className="rounded-xl bg-wait-soft p-4 text-wait">{plural(d.reconnect, 'account needs', 'accounts need')} reconnecting.</p>
             )}
+            {d.notes.map(n => <Go key={n} to="/usage" text={n} />)}
             <Section title="Waiting for approval" empty="Nothing waiting">
               {d.waiting > 0 && <Go to="/approvals" text={`${plural(d.waiting, 'post', 'posts')} to review`} />}
               {d.replies > 0 && <Go to="/approvals#replies" text={`${plural(d.replies, 'reply', 'replies')} to review`} />}

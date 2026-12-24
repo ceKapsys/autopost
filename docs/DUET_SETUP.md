@@ -12,10 +12,10 @@ npx supabase db push
 ```
 
 ```bash
-npx supabase functions deploy mcp --no-verify-jwt
+npx supabase functions deploy --no-verify-jwt
 ```
 
-The flag lets Claude reach the connector to learn where to sign in. The connector then checks every request itself.
+The flag lets Claude reach the connector to learn where to sign in. Every function then checks its caller itself.
 
 To check it, open `https://YOUR-PROJECT.supabase.co/functions/v1/mcp/oauth-protected-resource` in a browser. You should
 see a short text containing `authorization_servers`.
@@ -24,8 +24,8 @@ see a short text containing `authorization_servers`.
 
 In the Supabase dashboard:
 
-1. **Authentication > URL Configuration**: set **Site URL** to `http://localhost:5173`. Phase 6 changes it to the
-   real address.
+1. **Authentication > URL Configuration**: **Site URL** must be your dashboard's address, such as
+   `https://YOUR-SITE.vercel.app`. Step 7 of [SETUP.md](SETUP.md) sets it.
 2. **Authentication > OAuth Server**: turn it on, set **Authorization Path** to `/oauth/consent`, and leave dynamic
    client registration **off**.
 3. **Authentication > OAuth Apps > Add a new client**:
@@ -36,9 +36,7 @@ In the Supabase dashboard:
 
 ## 3. Add the connector in Claude
 
-Until Phase 6, do this on the computer that runs the dashboard, because the approval page opens there.
-
-1. Start the dashboard with `npm run dev` and sign in at <http://localhost:5173>.
+1. Open your dashboard's address and sign in.
 2. Open **Settings > Claude** and copy the connector address.
 3. Open <https://claude.ai/customize/connectors>, choose **+ Add > Add custom connector**, paste the address and
    continue. On a Team plan, an owner adds it under **Organization settings > Connectors** first.
@@ -47,7 +45,7 @@ Until Phase 6, do this on the computer that runs the dashboard, because the appr
 5. Add it and connect. Your dashboard opens and lists what Claude can and cannot do. Check that it says you will go
    back to **claude.ai**, then choose **Allow**.
 
-After that it works on your phone too, and the computer can be off.
+After that it works on your phone too, and your computer can be off.
 
 ## 4. Choose what runs without asking
 
@@ -126,7 +124,7 @@ Open **Settings > Claude > Disconnect Claude** in the dashboard. It works at onc
 | You see | Cause |
 |---|---|
 | "Claude's sign-in is not turned on in Supabase yet" | Step 2.2 |
-| The approval page does not open | The dashboard is not running on this computer, or the Site URL in step 2.1 is different |
+| The approval page does not open | The Site URL in step 2.1 is not your dashboard's address |
 | Supabase refuses the redirect address | It must match step 2.3 exactly, with no slash at the end |
 | Claude cannot reach the connector | Step 1 was skipped, or the address is wrong. See **Edge Functions > mcp > Logs** |
 | Claude keeps asking you to sign in | Disconnect in Settings, then connect again |

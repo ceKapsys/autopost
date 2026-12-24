@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({
   session: null as null | { user: { id: string } }, owner: true, paused: false, fail: '' as string,
   updates: [] as unknown[], rows: {} as Record<string, unknown[]>, calls: [] as unknown[],
-  auth: null as unknown, grants: { data: [] as unknown, error: null as unknown },
+  usage: null as unknown, auth: null as unknown, grants: { data: [] as unknown, error: null as unknown },
 }))
 
 vi.mock('./lib/supabase', async () => {
@@ -34,6 +34,7 @@ vi.mock('./lib/supabase', async () => {
     supabase: {
       from: query,
       rpc: async (fn: string, args?: unknown) => {
+        if (fn === 'usage_report') return state.usage ? { data: state.usage, error: null } : { data: null, error: { message: 'No figures' } }
         if (fn !== 'am_i_owner') state.calls.push([fn, args])
         return { data: fn === 'am_i_owner' ? state.owner : null, error: null }
       },
@@ -57,7 +58,7 @@ import { App } from './App'
 import { moveToDay } from './screens/Calendar'
 const open = (path = '/') => render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
 
-beforeEach(() => Object.assign(state, { session: { user: { id: 'u' } }, owner: true, paused: false, fail: '', updates: [], rows: {}, calls: [], auth: null, grants: { data: [], error: null } }))
+beforeEach(() => Object.assign(state, { session: { user: { id: 'u' } }, owner: true, paused: false, fail: '', updates: [], rows: {}, calls: [], usage: null, auth: null, grants: { data: [], error: null } }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 it('asks for sign-in and explains a wrong password', async () => {
@@ -193,4 +194,42 @@ it('shows the Claude connection and disconnects it', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Disconnect Claude' }))
   expect(state.calls).toContainEqual(['revoke', { clientId: 'c1' }])
   expect(await screen.findByText(/^Not connected/)).toBeTruthy()
+})
+
+const MB = 1024 ** 2
+const usage = (over = {}) => ({ database: 45 * MB, storage: 100 * MB, calls: 1234, instagram: [{ id: 'i', name: 'Shop', published: 2 }],
+  last_backup_at: '2026-12-24T10:00:00Z', backup_due: false, ...over })
+it('shows use against each free limit, and warns from 70%', async () => {
+  state.usage = usage({ storage: 0.7 * 1024 * MB })
+  open('/usage')
+  const full = await screen.findByRole('meter', { name: 'Photos and videos' })
+  expect(full.getAttribute('aria-valuetext')).toBe('717 MB of 1,024 MB')
+  expect(screen.getAllByText(/^Nearly full/)).toHaveLength(1)
+  expect(screen.getByText('1,234 of 500,000')).toBeTruthy()
+  expect(screen.getByText('2 of 50')).toBeTruthy()
+  expect(screen.getByText('Last backup: Thu 24 Dec, 4:00 pm')).toBeTruthy()
+})
+it('mentions a full limit or a late backup on Today, and stays quiet otherwise', async () => {
+  state.usage = usage({ calls: 400_000, backup_due: true, last_backup_at: null })
+  open()
+  expect(await screen.findByText('Function calls this month: 80% of the free limit used')).toBeTruthy()
+  expect(screen.getByRole('link', { name: /No backup has been made yet/ }).getAttribute('href')).toBe('/usage')
+  cleanup()
+  state.usage = usage()
+  open()
+  await screen.findByText('Nothing waiting')
+  expect(screen.queryByText(/free limit|backup/)).toBeNull()
+  cleanup()
+  state.usage = null // the figures cannot be read
+  open()
+  expect(await screen.findByText('Nothing waiting')).toBeTruthy()
+})
+
+it('keeps restored posts out of bulk approval', async () => {
+  const note = 'Restored from a backup made on 24 Dec 2026.'
+  state.rows.post_targets = [waiting('1', null), waiting('2', null), { ...waiting('3', null), last_error: note }]
+  open('/approvals')
+  await userEvent.click(await screen.findByLabelText('Select all that are ready'))
+  expect(screen.getByText(note)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Approve 2 selected' })).toBeTruthy()
 })

@@ -6,6 +6,7 @@ professional accounts. Claude drafts through a connector; a person approves ever
 - [Setup](docs/SETUP.md)
 - [Meta setup and visibility test](docs/META_SETUP.md)
 - [Connect Claude and set up the four tasks](docs/DUET_SETUP.md)
+- [Runbook: weekly routine, emergencies, restoring](docs/RUNBOOK.md)
 - [Limits and platform facts](docs/LIMITS.md)
 
 | Phase | State |
@@ -15,7 +16,7 @@ professional accounts. Claude drafts through a connector; a person approves ever
 | 3. Facebook and Instagram publishing | Next, after the [Meta visibility test](docs/META_SETUP.md) |
 | 4. Comments | Built, with test accounts |
 | 5. MCP server for Claude | Built, tested with the official MCP client; not yet with Claude itself |
-| 6. Deployment | |
+| 6. Deployment | Built and tested locally; the steps are in [Setup](docs/SETUP.md) |
 
 ## Commands
 
@@ -24,6 +25,9 @@ professional accounts. Claude drafts through a connector; a person approves ever
 | `npm run dev` | Dashboard at http://localhost:5173 |
 | `npm test` | All tests, no Docker needed (real-stack tests are skipped) |
 | `npm run test:stack` | Security tests against a running local Supabase (`npx supabase start`, needs Docker) |
+| `npm run check -- https://YOUR-SITE` | Checks the live site and project from outside; needs no password |
+| `npm run backup` | Saves everything except tokens to a folder in your home directory |
+| `npm run restore -- FILE` | Sends a backup to a new, empty project |
 | `npm run build` | Type-check and build the static site into `dist/` |
 
 ## How approval is enforced
@@ -77,3 +81,12 @@ pending approval. Disconnecting Claude in Settings works at once.
 `supabase/tests/mcp.test.ts` proves that no call can approve, publish or send: through every tool with hostile
 input, through every database function a signed-in token can reach, and against the triggers with all other
 protections removed. A new database function fails that test until someone adds it there on purpose.
+
+## Backups
+
+`npm run backup` signs in with the dashboard login and saves one consistent copy of the data, plus photos and videos
+that are not saved yet. Tokens are never included. Restoring takes a second step in the SQL Editor, so a stolen
+sign-in cannot do it alone, and works only in an empty project. Nothing comes back approved and everything is paused,
+because a post may have gone out after the backup was made. The code is in `scripts/` and
+`supabase/migrations/*_operations.sql`. A new table fails `supabase/tests/operations.test.ts` until someone decides
+whether to back it up.

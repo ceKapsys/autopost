@@ -57,7 +57,8 @@ function Posts() {
       {error && <ErrorNote text={error} />}
       <Loaded load={load}>
         {items => {
-          const ready = items.filter(t => !t.problem)
+          // A restored post may already be out, so it carries a note and must be approved on its own.
+          const ready = items.filter(t => !t.problem && !t.last_error)
           const chosen = ready.filter(t => picked.has(t.id))
           if (!items.length) return <Empty title="No posts are waiting" />
           return (
@@ -77,7 +78,7 @@ function Posts() {
                 </div>
               )}
               {items.map(t => (
-                <PostCard key={t.id} target={t} select={ready.length > 1 && !t.problem && (
+                <PostCard key={t.id} target={t} select={ready.length > 1 && ready.includes(t) && (
                   <input type="checkbox" className="mt-0.5 size-6 accent-brand" checked={picked.has(t.id)}
                     aria-label={`Select ${t.accounts.name}`}
                     onChange={e => {

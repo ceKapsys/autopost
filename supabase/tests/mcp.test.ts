@@ -373,8 +373,9 @@ describe('no call can approve, publish or send', () => {
       save_reply: { p_comment: waiting, p_text: 'x', p_approve: true }, set_comment_status: { p_comment: waiting, p_status: 'ignored' },
       add_test_account: { p_brand: brand, p_platform: 'facebook' }, disconnect_account: { p_account: fb },
       add_test_comment: { p_account: fb, p_text: 'x' }, check_comments_now: {},
+      export_backup: {}, upload_backup: { p_backup: {} },
     }
-    const harmless = ['am_i_owner', 'free_slots', 'problem', 'storage_used']
+    const harmless = ['am_i_owner', 'free_slots', 'problem', 'storage_used', 'usage_report']
     const reachable = (await db.q(`select distinct proname from pg_proc where pronamespace = 'public'::regnamespace
       and has_function_privilege('authenticated', oid, 'execute') and proname not like 'mcp\\_%'`)).map(r => r.proname)
     // A new function must be added to one of the two lists, or this fails.
@@ -382,6 +383,7 @@ describe('no call can approve, publish or send', () => {
     for (const [fn, args] of Object.entries(direct)) await expect(call('claude', fn, args), fn).rejects.toThrow(/Not allowed|Only the dashboard/)
     expect(await call('claude', 'am_i_owner')).toBe(false)
     expect(await call('claude', 'storage_used')).toBeNull()
+    expect(await call('claude', 'usage_report')).toBeNull()
     expect(await as(db, 'claude', 'select free_slots($1)', [fb])).toEqual([])
 
     for (const t of ['post_targets', 'reply_drafts', 'posts', 'comments', 'faq_rules', 'app_settings', 'brands']) {
