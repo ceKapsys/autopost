@@ -4,6 +4,7 @@ import { defineConfig } from 'vite'
 import { APP_NAME } from './src/config'
 
 export default defineConfig({
+  build: { rollupOptions: { input: ['index.html', 'legal.html'] } },
   plugins: [
     react(),
     tailwindcss(),
