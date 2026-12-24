@@ -1,0 +1,50 @@
+@import 'tailwindcss';
+@import '@fontsource/hind-siliguri/bengali-400.css';
+@import '@fontsource/hind-siliguri/bengali-500.css';
+@import '@fontsource/hind-siliguri/bengali-600.css';
+@import '@fontsource/hind-siliguri/latin-400.css';
+@import '@fontsource/hind-siliguri/latin-500.css';
+@import '@fontsource/hind-siliguri/latin-600.css';
+
+@theme {
+  --font-sans: 'Hind Siliguri', system-ui, sans-serif;
+  --color-page: #f6f7f4;
+  --color-card: #ffffff;
+  --color-line: #dfe3da;
+  --color-ink: #1b211b;
+  --color-muted: #5a645a;
+  --color-brand: #14532d;
+  --color-brand-soft: #e3efe5;
+  --color-stop: #a61b1b;
+  --color-stop-soft: #fdeceb;
+  --color-wait: #7a4b00;
+  --color-wait-soft: #fdf1d8;
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line bg-card px-4 font-medium disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply border-brand bg-brand text-white;
+  }
+  .btn-stop {
+    @apply border-stop bg-card text-stop;
+  }
+  .field {
+    @apply block min-h-11 w-full rounded-lg border border-line bg-card px-3 py-2;
+  }
+  .card {
+    @apply rounded-xl border border-line bg-card p-4;
+  }
+}

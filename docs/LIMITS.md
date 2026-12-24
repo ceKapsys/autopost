@@ -6,6 +6,12 @@ Re-check before Phases 3, 5 and 6.
 Status: **Confirmed** = stated in official docs. **Conflict** = official pages disagree.
 **Unconfirmed** = no official statement; needs a real test.
 
+## Decision
+
+The owner confirmed on 24 December 2026 that this deployment is for **personal use**, so the frontend goes to
+**Vercel Hobby**. If it is ever used to promote a business or paid service, move it to Cloudflare Pages first:
+the build is a plain static site and the Cloudflare headers file is already included.
+
 ## Hosting
 
 | Fact | Status | Source | Effect |
