@@ -12,7 +12,7 @@ professional accounts. Claude drafts through a connector; a person approves ever
 | 1. Foundation: database, security rules, login, dashboard shell | Built |
 | 2. Scheduling with a mock platform | Built |
 | 3. Facebook and Instagram publishing | Next, after the [Meta visibility test](docs/META_SETUP.md) |
-| 4. Comments | |
+| 4. Comments | Built, with test accounts |
 | 5. MCP server | |
 | 6. Deployment | |
 
@@ -42,3 +42,24 @@ that it is about to publish, publishes, then records the result. If the answer n
 
 Test accounts publish nowhere. These words in a post's text make a test account misbehave: `[mock:temporary]`,
 `[mock:permanent]`, `[mock:lost]` (published, but no answer) and `[mock:silent]` (not published, no answer).
+
+## How comments are answered
+
+Every 10 minutes `comments-sync` collects new comments and the database sorts them with keyword lists in Bangla,
+Banglish and English. An FAQ rule can suggest its fixed text; everything else waits for a person or for Claude.
+`reply-worker` sends approved replies with the same at-most-once steps as posts.
+
+A reply goes out without a click only if `private.may_auto_send` in `supabase/migrations/*_comments.sql` agrees,
+both when it is approved and when it is sent. All of these must hold:
+
+- the rule is on, has "Send without asking me" on, still matches, and its text is unchanged
+- nothing is paused, and the comment is not flagged, a complaint, sensitive or spam
+- the comment is under 24 hours old and its author is known
+- the hourly limit and the limit per person per post are not reached
+- in sensitive mode, every word of the comment is on a short list of harmless words or is a keyword of the rule
+
+For a sensitive comment, the only text a rule or Claude can suggest is the brand's invitation to write privately.
+Keyword lists make mistakes in both directions, so they only decide what waits, never what is true. To change
+them, edit `private.category_words` in the Supabase SQL Editor.
+
+Pausing stops all posts and replies. Collecting comments continues, because it only reads.

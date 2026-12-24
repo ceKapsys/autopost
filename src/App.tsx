@@ -8,6 +8,7 @@ import { Login } from './Login'
 import { PauseButton, PausedBanner, PauseProvider } from './Pause'
 import { Approvals } from './screens/Approvals'
 import { Calendar } from './screens/Calendar'
+import { Comments } from './screens/Comments'
 import { Compose } from './screens/Compose'
 import { Settings } from './screens/Settings'
 import { Today } from './screens/Today'
@@ -53,7 +54,7 @@ export function App() {
             <Route path="compose" element={<Compose key="new" />} />
             <Route path="compose/:id" element={<Compose />} />
             <Route path="approvals" element={<Approvals />} />
-            <Route path="comments" element={<Later title="Comments" phase={4} what="The comment inbox and replies" />} />
+            <Route path="comments" element={<Comments />} />
             <Route path="settings" element={<Settings />} />
             <Route path="*" element={<Page title="Page not found"><NavLink className="btn" to="/">Go to Today</NavLink></Page>} />
           </Route>
@@ -77,10 +78,6 @@ function OwnerOnly({ children }: { children: ReactNode }) {
       )}
     </Loaded>
   )
-}
-
-function Later({ title, phase, what }: { title: string; phase: number; what: string }) {
-  return <Page title={title}><Empty title="Not built yet">{what} will arrive in Phase {phase}.</Empty></Page>
 }
 
 function Shell() {

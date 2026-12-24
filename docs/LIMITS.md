@@ -64,6 +64,8 @@ The Phase 5 security test must attack the data API directly as well as the MCP e
 | Instagram photo shape must be between 4:5 and 1.91:1, width 320 to 1440 | Confirmed | [Media reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) | Phone photos (3:4) must be cropped; the composer does it in the browser |
 | Reels: 3 seconds to 15 minutes, 300 MB | Confirmed | [Media reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) | Supabase's 50 MB limit applies first |
 | Instagram `comments` webhooks need Advanced Access | Confirmed | [Webhooks](https://developers.facebook.com/documentation/instagram-platform/webhooks/setup) | Polling is right |
+| Listing comments returns at most 50 per call, cannot filter by time, and leaves out replies unless asked for | Confirmed | [Comments](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-media/comments) | Phase 3 must ask for `replies` and follow pages |
+| Instagram replies attach to the top-level comment; hidden comments cannot be answered | Confirmed | [Replies](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-comment/replies) | The worker is given the parent comment's ID |
 | API calls per 24 hours: 4,800 × impressions (Instagram), 4,800 × engaged users (Page token) | Confirmed | [Rate limits](https://developers.facebook.com/docs/graph-api/overview/rate-limiting/) | A brand-new, quiet account may have almost no quota; back off using usage headers |
 | New integrations are steered to "Unified Login", which needs a business portfolio | Confirmed | [Instagram overview](https://developers.facebook.com/documentation/instagram-platform/overview) | Facebook Login also works if Instagram is linked to a Page |
 
@@ -92,7 +94,7 @@ and media kept about 3 weeks (2 weeks planned ahead plus 7 days). These are calc
 
 | Limit | Free | Expected | Used | 50% spare? |
 |---|---|---|---|---|
-| Function calls | 500,000 | about 10,000 (4,464 comment syncs, plus publishing and MCP) | 2% | Yes |
+| Function calls | 500,000 | about 10,000 (4,464 comment syncs, plus publishing, replies and MCP) | 2% | Yes |
 | File storage | 1 GB | about 330 MB at peak | 33% | Yes, for one brand |
 | Egress | 5 GB | about 1.5 GB (each file fetched about 3 times) | 30% | Yes |
 | Database | 500 MB | under 50 MB if cron history is pruned | 10% | Yes |

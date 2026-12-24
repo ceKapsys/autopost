@@ -1,4 +1,5 @@
 import type { Backend } from './backend.ts'
+import type { CommentPlatform, FoundComment } from './comments.ts'
 import { type Job, type Platform, PlatformError } from './platform.ts'
 
 /**
@@ -18,13 +19,31 @@ export function mockPlatform(db: Backend): Platform {
       return { ready: true }
     },
     async publish(job) {
-      if (job.text.includes('[mock:temporary]')) throw new PlatformError('temporary', 'Test platform: try again later.')
-      if (job.text.includes('[mock:permanent]')) throw new PlatformError('permanent', 'Test platform: post refused.')
-      if (job.text.includes('[mock:silent]')) throw new Error('timeout')
+      refuse(job.text)
       const postId = await db.rpc<string>('mock_publish', { p_target: job.id, p_body: job.text })
       if (job.text.includes('[mock:lost]')) throw new Error('timeout')
       return { postId }
     },
     find: job => db.rpc<string | null>('mock_find', { p_target: job.id }),
   }
+}
+
+/** The same markers work in the text of a reply. */
+export function mockComments(db: Backend): CommentPlatform {
+  return {
+    recent: a => db.rpc<FoundComment[]>('mock_comments', { p_account: a.account_id }),
+    async reply(job) {
+      refuse(job.text)
+      const replyId = await db.rpc<string>('mock_reply', { p_account: job.account_id, p_comment: job.comment_id, p_body: job.text })
+      if (job.text.includes('[mock:lost]')) throw new Error('timeout')
+      return { replyId }
+    },
+    findReply: job => db.rpc<string | null>('mock_find_reply', { p_account: job.account_id, p_comment: job.comment_id, p_body: job.text }),
+  }
+}
+
+function refuse(text: string) {
+  if (text.includes('[mock:temporary]')) throw new PlatformError('temporary', 'Test platform: try again later.')
+  if (text.includes('[mock:permanent]')) throw new PlatformError('permanent', 'Test platform: refused.')
+  if (text.includes('[mock:silent]')) throw new Error('timeout')
 }

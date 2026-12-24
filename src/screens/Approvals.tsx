@@ -4,12 +4,35 @@ import { run, supabase } from '../lib/supabase'
 import { type Target, TARGET_COLUMNS } from '../lib/types'
 import { useAction } from '../lib/useAction'
 import { useLoad } from '../lib/useLoad'
+import { CommentCard, cardKey, loadComments } from '../CommentCard'
 import { PostCard } from '../PostCard'
 import { Empty, ErrorNote, Loaded, Page } from '../ui'
 
 type Waiting = Target & { problem: string | null }
 
 export function Approvals() {
+  return (
+    <Page title="Approvals">
+      <h2 className="text-lg font-semibold">Posts</h2>
+      <Posts />
+      <h2 id="replies" className="pt-4 text-lg font-semibold">Replies</h2>
+      <Replies />
+    </Page>
+  )
+}
+
+function Replies() {
+  const load = useLoad(() => loadComments(q => q.eq('reply_drafts.status', 'pending_approval'), true))
+  return (
+    <Loaded load={load}>
+      {items => items.length
+        ? items.map(c => <CommentCard key={cardKey(c)} comment={c} reload={load.reload} />)
+        : <Empty title="No replies are waiting" />}
+    </Loaded>
+  )
+}
+
+function Posts() {
   const load = useLoad(() => run(supabase.from('post_targets').select(`${TARGET_COLUMNS}, problem`)
     .eq('status', 'pending_approval').order('scheduled_at').limit(100).overrideTypes<Waiting[], { merge: false }>()))
   const [picked, setPicked] = useState<Set<string>>(new Set())
@@ -30,13 +53,13 @@ export function Approvals() {
   })
 
   return (
-    <Page title="Approvals">
+    <>
       {error && <ErrorNote text={error} />}
       <Loaded load={load}>
         {items => {
           const ready = items.filter(t => !t.problem)
           const chosen = ready.filter(t => picked.has(t.id))
-          if (!items.length) return <Empty title="Nothing is waiting for approval" />
+          if (!items.length) return <Empty title="No posts are waiting" />
           return (
             <>
               {ready.length > 1 && (
@@ -76,6 +99,6 @@ export function Approvals() {
           )
         }}
       </Loaded>
-    </Page>
+    </>
   )
 }

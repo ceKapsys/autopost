@@ -94,7 +94,7 @@ it('says so when pausing fails', async () => {
 
 it('shows empty and error states', async () => {
   open()
-  expect(await screen.findByText('No posts waiting')).toBeTruthy()
+  expect(await screen.findByText('Nothing waiting')).toBeTruthy()
   cleanup()
   state.fail = 'post_targets'
   open()
@@ -121,4 +121,30 @@ it('approves exactly the versions on screen, and never one with a problem', asyn
 it('moves a post to another day at the same local time', () => {
   expect(moveToDay('2026-12-24T14:10:00Z', '2026-12-30', 'Asia/Dhaka')).toBe('2026-12-30T14:10:00.000Z')
   expect(moveToDay('2027-03-14T01:10:00Z', '2027-03-14', 'America/New_York')).toBe('2027-03-15T00:10:00.000Z')
+})
+
+const comment = (status: string, draft?: Record<string, unknown>, over = {}) => ({
+  id: 'c1', platform_comment_id: 'pc1', parent_platform_comment_id: null, author_name: 'Rina', text: 'দাম কত?',
+  commented_at: '2026-12-24T14:10:00Z', category: 'lead', status, flag_reason: null,
+  accounts: { id: 'a', name: 'Page', status: 'active', brands: { id: 'b', timezone: 'Asia/Dhaka' } }, post_targets: { final_text: 'My post' },
+  reply_drafts: draft ? [{ id: 'd1', text: 'Old', source: 'claude', status: 'pending_approval', revision: 3, approved_by: null, last_error: null, created_at: '1', sent_at: null, ...draft }] : [],
+  ...over,
+})
+
+it('approves exactly the reply text on screen, with its revision', async () => {
+  state.rows.comments = [comment('drafted', {})]
+  open('/approvals')
+  const box = await screen.findByLabelText('Drafted by Claude')
+  await userEvent.clear(box)
+  await userEvent.type(box, 'New')
+  await userEvent.click(screen.getByRole('button', { name: 'Approve and send' }))
+  expect(state.calls).toEqual([['save_reply', { p_comment: 'c1', p_text: 'New', p_approve: true, p_reply: 'd1', p_revision: 3 }]])
+})
+
+it('cannot send an empty reply, and warns on a sensitive comment', async () => {
+  state.rows.brands = [{ id: 'b', name: 'B', timezone: 'Asia/Dhaka' }]
+  state.rows.comments = [comment('new', undefined, { category: 'sensitive' })]
+  open('/comments')
+  expect((await screen.findByRole('button', { name: 'Approve and send' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByText(/Don't confirm that they are a patient/)).toBeTruthy()
 })

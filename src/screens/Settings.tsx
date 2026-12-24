@@ -3,12 +3,14 @@ import { DEFAULT_TIMEZONE } from '../config'
 import { run, supabase } from '../lib/supabase'
 import { message, useLoad } from '../lib/useLoad'
 import { Accounts } from './Accounts'
+import { FaqRules, ReplyLimits } from './Replies'
 import { Empty, ErrorNote, Loaded, Page, Switch } from '../ui'
 
 export type Brand = {
   id: string
   name: string
   voice_notes: string
+  private_reply: string
   timezone: string
   sensitive_mode: boolean
   automation_paused: boolean
@@ -17,7 +19,7 @@ const TIMEZONES = Intl.supportedValuesOf('timeZone')
 
 export function Settings() {
   const load = useLoad(() => run(supabase.from('brands')
-    .select('id, name, voice_notes, timezone, sensitive_mode, automation_paused').order('created_at').returns<Brand[]>()))
+    .select('id, name, voice_notes, private_reply, timezone, sensitive_mode, automation_paused').order('created_at').returns<Brand[]>()))
   const [adding, setAdding] = useState(false)
 
   return (
@@ -36,8 +38,10 @@ export function Settings() {
           </>
         )}
       </Loaded>
-      <h2 className="pt-4 text-lg font-semibold">FAQ rules and usage</h2>
-      <Empty title="Not built yet">FAQ rules arrive in Phase 4 and the usage page in Phase 6.</Empty>
+      <h2 className="pt-4 text-lg font-semibold">Automatic replies</h2>
+      <ReplyLimits />
+      <h2 className="pt-4 text-lg font-semibold">Usage</h2>
+      <Empty title="Not built yet">The usage page arrives in Phase 6.</Empty>
       <button className="btn" onClick={() => void supabase.auth.signOut()}>Sign out</button>
     </Page>
   )
@@ -77,10 +81,11 @@ function BrandCard({ brand, saved }: { brand: Brand; saved: () => Promise<void> 
       {brand.voice_notes && <p className="line-clamp-4 break-words whitespace-pre-line">{brand.voice_notes}</p>}
       <Switch label="Pause this brand" hint="Stops its posts and replies" checked={brand.automation_paused}
         disabled={busy} onChange={v => void set({ automation_paused: v })} />
-      <Switch label="Sensitive mode" hint="Health-related comments are never answered automatically"
+      <Switch label="Sensitive mode" hint="For health topics. Comments about someone's health or care are never answered automatically."
         checked={brand.sensitive_mode} disabled={busy} onChange={v => void set({ sensitive_mode: v })} />
       {error && <ErrorNote text={error} />}
       <Accounts brandId={brand.id} />
+      <FaqRules brandId={brand.id} sensitive={brand.sensitive_mode} />
     </section>
   )
 }
@@ -95,6 +100,7 @@ function BrandForm({ brand, done, cancel }: { brand?: Brand; done: () => void; c
     const values = {
       name: String(f.get('name')).trim(),
       voice_notes: String(f.get('voice_notes')).trim(),
+      ...(brand && { private_reply: String(f.get('private_reply')).trim() }),
       timezone: String(f.get('timezone')),
     }
     if (!values.name) return setError('Enter a name.')
@@ -121,6 +127,15 @@ function BrandForm({ brand, done, cancel }: { brand?: Brand; done: () => void; c
         <textarea className="field" name="voice_notes" rows={6} defaultValue={brand?.voice_notes} maxLength={20000} />
         <span className="block text-sm text-muted">Tone, facts Claude may use, and things to avoid.</span>
       </label>
+      {brand && (
+        <label className="block space-y-1">
+          <span className="font-medium">Invitation to write privately</span>
+          <textarea className="field" name="private_reply" rows={3} defaultValue={brand.private_reply} maxLength={500} required />
+          <span className="block text-sm text-muted">
+            The only reply ever suggested for a sensitive comment. Name your official private channel. Do not mention care or being a patient.
+          </span>
+        </label>
+      )}
       <label className="block space-y-1">
         <span className="font-medium">Timezone</span>
         <select className="field" name="timezone" defaultValue={brand?.timezone ?? DEFAULT_TIMEZONE}>

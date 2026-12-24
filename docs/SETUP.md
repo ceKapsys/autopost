@@ -72,13 +72,21 @@ After each new phase, update the database first:
 npx supabase db push
 ```
 
-Then send the worker to your project:
+Then send the workers to your project, one command at a time:
 
 ```bash
 npx supabase functions deploy publish-worker
 ```
 
-In **SQL Editor**, tell the timer where the worker is. Use your own project URL, with no slash at the end:
+```bash
+npx supabase functions deploy comments-sync
+```
+
+```bash
+npx supabase functions deploy reply-worker
+```
+
+In **SQL Editor**, tell the timer where the workers are. Use your own project URL, with no slash at the end:
 
 ```sql
 update private.worker_settings set project_url = 'https://YOUR-PROJECT.supabase.co';
@@ -89,6 +97,9 @@ The timer's own secret is created inside the database, so there is no key to cop
 To try it, add a test account in Settings, write a post, choose **Now**, then **Approve and schedule**. It should
 show as Published in the Calendar within two minutes. Test accounts publish nowhere.
 
+To try comments, add an FAQ rule in Settings, open **Comments > Try it with a test comment**, add one, then press
+**Check now**.
+
 ## If something is wrong
 
 | You see | Cause |
@@ -96,4 +107,5 @@ show as Published in the Calendar within two minutes. Test accounts publish nowh
 | "Not connected to a database yet" | `.env.local` is missing or incomplete; restart `npm run dev` after editing it |
 | "This address is not on the allow list" | Step 3 was skipped or the address differs, or the email is not confirmed |
 | An approved post stays "Late" | Something is paused, the account is disconnected, or step 6 is incomplete. **Edge Functions > publish-worker > Logs** shows whether the worker ran |
+| "Check now" shows no new comments | See **Edge Functions > comments-sync > Logs**. An account is checked at most once a minute this way |
 | "Wrong email or password" | Check step 4.3; set a new password from **Authentication > Users** |

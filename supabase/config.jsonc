@@ -462,7 +462,9 @@
     "publish-worker": {
       // Called by the database timer, which proves itself with its own secret header.
       "verify_jwt": false
-    }
+    },
+    "comments-sync": { "verify_jwt": false },
+    "reply-worker": { "verify_jwt": false }
   },
 
   "edge_runtime": {

@@ -21,8 +21,8 @@ beforeEach(async () => {
     `insert into post_targets (post_id, account_id, final_text, scheduled_at)
      values ($1, $2, 'Hi', now() + interval '1 hour') returning id`, [post, account]))[0].id
   comment = (await as(db, 'service',
-    `insert into comments (account_id, platform_comment_id, platform_post_id, text, commented_at, category)
-     values ($1, 'c1', 'p1', 'Price?', now(), 'question') returning id`, [account]))[0].id
+    `insert into comments (account_id, platform_comment_id, platform_post_id, author_platform_id, text, commented_at, category)
+     values ($1, 'c1', 'p1', 'someone', 'Price?', now(), 'question') returning id`, [account]))[0].id
 })
 afterEach(async () => { await db.q('rollback') })
 
@@ -41,7 +41,7 @@ const newReply = async (who: Actor, source = 'human', rule: string | null = null
 
 describe('who can get in', () => {
   const tables = ['app_settings', 'brands', 'accounts', 'schedule_slots', 'media', 'posts', 'post_media',
-    'post_targets', 'faq_rules', 'comments', 'reply_drafts', 'audit_log']
+    'post_targets', 'faq_rules', 'comments', 'reply_drafts', 'audit_log', 'comment_sync']
 
   it('has row-level security on every table', async () => {
     const open = await db.q(`select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -231,7 +231,7 @@ describe('reply approval', () => {
       ['the text differs from the rule', async () => rule(true, 'Other text'), null],
       ['the comment is a complaint', async () => rule(true), `update comments set category = 'complaint'`],
       ['the comment is sensitive', async () => rule(true), `update comments set category = 'sensitive'`],
-      ['the comment is flagged', async () => rule(true), `update comments set status = 'flagged'`],
+      ['the comment is flagged', async () => rule(true), `select set_comment_status(id, 'flagged') from comments where platform_comment_id = 'c1'`],
       ['the brand is paused', async () => rule(true), 'update brands set automation_paused = true'],
       ['everything is paused', async () => rule(true), 'update app_settings set paused = true'],
     ])('does not send when %s', async (_n, make, change) => {

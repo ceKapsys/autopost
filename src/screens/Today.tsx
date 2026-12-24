@@ -9,15 +9,18 @@ import { Empty, ErrorNote, Loaded, Page } from '../ui'
 
 async function loadToday() {
   const targets = () => supabase.from('post_targets').select(TARGET_COLUMNS)
-  const [failed, next, waiting, replies, accounts] = await Promise.all([
+  const [failed, next, waiting, replies, accounts, stuck, flagged] = await Promise.all([
     run(targets().in('status', ['failed', 'needs_check']).order('updated_at', { ascending: false }).limit(20).overrideTypes<Target[], { merge: false }>()),
     run(targets().in('status', ['approved', 'publishing']).order('scheduled_at').limit(5).overrideTypes<Target[], { merge: false }>()),
     supabase.from('post_targets').select('id', { count: 'exact', head: true }).eq('status', 'pending_approval'),
     supabase.from('reply_drafts').select('id', { count: 'exact', head: true }).eq('status', 'pending_approval'),
     supabase.from('accounts').select('id', { count: 'exact', head: true }).eq('status', 'needs_reconnect'),
+    supabase.from('reply_drafts').select('id', { count: 'exact', head: true }).in('status', ['failed', 'needs_check']),
+    supabase.from('comments').select('id', { count: 'exact', head: true }).eq('status', 'flagged'),
   ])
-  for (const r of [waiting, replies, accounts]) if (r.error) throw new Error(r.error.message || 'Could not load Today')
-  return { failed, next, waiting: waiting.count ?? 0, replies: replies.count ?? 0, reconnect: accounts.count ?? 0 }
+  for (const r of [waiting, replies, accounts, stuck, flagged]) if (r.error) throw new Error(r.error.message || 'Could not load Today')
+  return { failed, next, waiting: waiting.count ?? 0, replies: replies.count ?? 0, reconnect: accounts.count ?? 0,
+    stuck: stuck.count ?? 0, flagged: flagged.count ?? 0 }
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -43,15 +46,13 @@ export function Today() {
             {d.reconnect > 0 && (
               <p className="rounded-xl bg-wait-soft p-4 text-wait">{plural(d.reconnect, 'account needs', 'accounts need')} reconnecting.</p>
             )}
-            <Section title="Waiting for approval" empty="No posts waiting">
-              {d.waiting > 0 && (
-                <Link to="/approvals" className="card flex min-h-11 items-center justify-between gap-3 font-medium">
-                  {plural(d.waiting, 'post', 'posts')} to review <span className="text-brand">Review</span>
-                </Link>
-              )}
-              {d.replies > 0 && <p className="card">{plural(d.replies, 'reply is', 'replies are')} waiting for approval.</p>}
+            <Section title="Waiting for approval" empty="Nothing waiting">
+              {d.waiting > 0 && <Go to="/approvals" text={`${plural(d.waiting, 'post', 'posts')} to review`} />}
+              {d.replies > 0 && <Go to="/approvals#replies" text={`${plural(d.replies, 'reply', 'replies')} to review`} />}
+              {d.flagged > 0 && <Go to="/comments?show=flagged" text={plural(d.flagged, 'flagged comment', 'flagged comments')} />}
             </Section>
             <Section title="Failures" empty="No failures">
+              {d.stuck > 0 && <Go to="/comments?show=problems" text={`${plural(d.stuck, 'reply', 'replies')} not sent or not confirmed`} />}
               {d.failed.map(t => (
                 <PostCard key={t.id} target={t}>
                   {t.status === 'needs_check' ? (
@@ -80,6 +81,12 @@ export function Today() {
     </Page>
   )
 }
+
+const Go = ({ to, text }: { to: string; text: string }) => (
+  <Link to={to} className="card flex min-h-11 items-center justify-between gap-3 font-medium">
+    {text} <span className="text-brand">Review</span>
+  </Link>
+)
 
 function Section({ title, empty, children }: { title: string; empty: string; children: ReactNode }) {
   const some = [children].flat(2).some(Boolean)
