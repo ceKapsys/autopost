@@ -1,0 +1,94 @@
+# Limits and platform facts
+
+Checked **24 December 2026** against official pages unless a row says otherwise.
+Re-check before Phases 3, 5 and 6.
+
+Status: **Confirmed** = stated in official docs. **Conflict** = official pages disagree.
+**Unconfirmed** = no official statement; needs a real test.
+
+## Hosting
+
+| Fact | Status | Source | Effect |
+|---|---|---|---|
+| Vercel Hobby: "You shall only use the Services under a Hobby plan for your personal or non-commercial use." | Confirmed | [Terms, section 4](https://vercel.com/legal/terms) | Not usable for a business deployment |
+| The fair-use page (updated 2026-12-15) no longer states that rule; it lists usage only (100 GB transfer/month) | Confirmed | [Fair use](https://vercel.com/docs/limits/fair-use-guidelines) | Rely on the Terms, not this page |
+| Hobby content may be used for AI model training unless opted out in settings | Confirmed | [Terms, section 3](https://vercel.com/legal/terms) | Opt out if Vercel is chosen |
+| Cloudflare's self-serve agreement allows companies and other entities; no non-commercial restriction found for free services | Confirmed (no restriction found) | [Terms](https://www.cloudflare.com/terms/) | Usable for business |
+| Cloudflare's plans page describes Free as "for personal or hobby projects that aren't business-critical" | Confirmed; reads as positioning, not a term of use | [Plans](https://www.cloudflare.com/plans/) | Accept that Free has no uptime promise |
+| Pages Free: 500 builds/month, 20,000 files, 25 MiB per file | Confirmed | [Pages limits](https://developers.cloudflare.com/pages/platform/limits/) | Ample for a static dashboard |
+
+## Supabase Free
+
+| Fact | Status | Source | Effect |
+|---|---|---|---|
+| 500 MB database, 1 GB file storage, 5 GB egress + 5 GB cached egress, 500,000 function calls, 50,000 monthly users, 2 projects | Confirmed | [Billing](https://supabase.com/docs/guides/platform/billing-on-supabase), [Pricing](https://supabase.com/pricing) | Storage is the tightest limit |
+| Maximum upload is 50 MB per file | Confirmed | [File limits](https://supabase.com/docs/guides/storage/uploads/file-limits) | Reels and videos must be 50 MB or less |
+| Edge Functions: 150 s wall clock, 2 s CPU, 256 MB memory | Confirmed | [Function limits](https://supabase.com/docs/guides/functions/limits) | Never wait for Instagram processing inside a call |
+| Functions cannot serve HTML on the default domain | Confirmed | [Function limits](https://supabase.com/docs/guides/functions/limits) | The OAuth consent page lives in the static frontend |
+| Paused after low "user database activity" over 7 days; warning email about a week before; restorable for 1 year | Confirmed | [Pausing](https://supabase.com/docs/guides/platform/free-project-pausing) | See the next row |
+| Whether `pg_cron` alone counts as activity | Unconfirmed | No official statement found | Comment sync makes real API requests every 10 minutes, which should count; no guarantee |
+| No automatic backups; logs kept 1 day | Confirmed | [Pricing](https://supabase.com/pricing) | Own backup script and `audit_log` are required |
+| Cron runs from every second to yearly; up to 8 jobs at once | Confirmed | [Cron](https://supabase.com/docs/guides/cron) | One-minute check is fine |
+| `pg_net` is in beta, asynchronous, 2 s default timeout, responses kept 6 hours | Confirmed | [pg_net](https://supabase.com/docs/guides/database/extensions/pg_net) | Treat a call as a nudge; the database row is the source of truth |
+| Vault encrypts secrets at rest | Confirmed; docs name no plan limit | [Vault](https://supabase.com/docs/guides/database/vault) | Store Meta tokens there |
+| OAuth 2.1 server is in **beta**, on all plans, no separate charge | Confirmed | [OAuth server](https://supabase.com/docs/guides/auth/oauth-server/getting-started), [MCP auth](https://supabase.com/docs/guides/auth/oauth-server/mcp-authentication) | Usable for the MCP server |
+| OAuth clients receive a normal user token, marked with a `client_id` claim | Confirmed | [Token security](https://supabase.com/docs/guides/auth/oauth-server/token-security) | See "Security consequence" below |
+
+### Security consequence
+
+Claude's connector token represents the owner's own login. Without extra rules it could call the
+Supabase data API directly and skip our MCP tools. Leaving out an "approve" tool is therefore not enough.
+Approve, publish and send must reject any token that has a `client_id` claim, inside the database.
+The Phase 5 security test must attack the data API directly as well as the MCP endpoint.
+
+## Meta
+
+| Fact | Status | Source | Effect |
+|---|---|---|---|
+| Latest Graph API is v27.0 (4 November 2026) | Confirmed | [Changelog](https://developers.facebook.com/documentation/development/graph-api/changelog) | Pin v27.0 in one constant |
+| Data made while an app is in Development mode, "such as test posts, can only be seen by role users" | Confirmed | [App modes](https://developers.facebook.com/documentation/development/build-and-test/app-modes) | The app must be published before real use |
+| Going live needs name, contact email, terms URL, icon, category and purpose; business verification is not required to go live | Confirmed | [Basic settings](https://developers.facebook.com/documentation/development/create-an-app/app-dashboard/basic-settings) | Host small privacy, terms and data-deletion pages |
+| Apps used only by people with a role need no App Review; Standard Access suffices for accounts you own or manage | Confirmed by these pages | [Publish](https://developers.facebook.com/documentation/development/release), [Instagram overview](https://developers.facebook.com/documentation/instagram-platform/overview) | No App Review expected |
+| But for apps that have modes, Live mode allows only *approved* permissions, "even users who have a role" | **Conflict** with the row above | [Submission guide](https://developers.facebook.com/documentation/resp-plat-initiatives/individual-processes/app-review/submission-guide) | Biggest project risk; test before Phase 3 |
+| "Business apps do not have app modes and rely exclusively on access levels" | Confirmed | [Publish](https://developers.facebook.com/documentation/development/release) | Prefer a business-type setup if offered |
+| Instagram publishing: 100 per 24 hours on one line, 50 on another | **Conflict** | [Publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing), [Limit endpoint](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/content_publishing_limit) | Read `quota_total` from the API; assume 50 |
+| Instagram accepts JPEG only, 8 MB per image; carousel up to 20 items; caption 2,200 characters | Confirmed | [Publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing), [Media reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) | Validate in the composer |
+| Reels: 3 seconds to 15 minutes, 300 MB | Confirmed | [Media reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) | Supabase's 50 MB limit applies first |
+| Instagram `comments` webhooks need Advanced Access | Confirmed | [Webhooks](https://developers.facebook.com/documentation/instagram-platform/webhooks/setup) | Polling is right |
+| API calls per 24 hours: 4,800 × impressions (Instagram), 4,800 × engaged users (Page token) | Confirmed | [Rate limits](https://developers.facebook.com/docs/graph-api/overview/rate-limiting/) | A brand-new, quiet account may have almost no quota; back off using usage headers |
+| New integrations are steered to "Unified Login", which needs a business portfolio | Confirmed | [Instagram overview](https://developers.facebook.com/documentation/instagram-platform/overview) | Facebook Login also works if Instagram is linked to a Page |
+
+Likely permissions, to be confirmed in `META_SETUP.md`: `pages_show_list`, `pages_read_engagement`,
+`pages_manage_posts`, `pages_manage_engagement`, `pages_read_user_content`, `instagram_basic`,
+`instagram_content_publish`, `instagram_manage_comments`. Page video may also need `publish_video`.
+
+## Claude
+
+| Fact | Status | Source | Effect |
+|---|---|---|---|
+| Custom connectors support OAuth (automatic registration, client metadata document, or your own client ID), a fixed key in a request header, or no sign-in | Confirmed | [Authentication](https://claude.com/docs/connectors/building/authentication) | Use OAuth with a pre-registered client and keep open registration off |
+| Available on every plan; Free is limited to one custom connector | Confirmed | [Custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) | No extra cost |
+| Duet needs Pro, Max, Ultra or Team; Bangladesh is on the supported list | Confirmed | [Duet](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet) | Depends on the plan's billing country |
+| Duet uses "the apps you've connected in Claude"; Anthropic does not say whether that includes custom connectors | Unconfirmed | Same page | Test in Phase 5 |
+| Custom connectors work in Duet **chats** | Third party, 12 December 2026 | [Corsair](https://corsair.dev/blog/claude-duet-connectors) | Encouraging |
+| Duet **scheduled runs** "can't reach my custom connectors" | Third party, 21 October 2026, during preview | [Every](https://every.to/vibe-check/vibe-check-duet-anthropic-s-always-on-agent) | Do not depend on Duet for the four tasks |
+| Claude's own cloud scheduled tasks can use the connectors on your account | Confirmed | [Scheduled tasks](https://claude.com/docs/cowork/scheduled-tasks) | Default for the four tasks |
+| A tool set to "Always ask" can stall a scheduled task | Confirmed | Same page | Set PostPilot tools to allowed; the server enforces approval |
+| Duet has its own cloud browser and can use saved logins | Confirmed | [Duet](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet) | Never save or enter the dashboard login there, or Duet could reach Approvals |
+
+## Expected monthly use (estimate)
+
+Assumes 1 brand, 1 Page and 1 Instagram account, 6 posts a week including 2 videos of 50 MB each,
+and media kept about 3 weeks (2 weeks planned ahead plus 7 days). These are calculations, not measurements.
+
+| Limit | Free | Expected | Used | 50% spare? |
+|---|---|---|---|---|
+| Function calls | 500,000 | about 10,000 (4,464 comment syncs, plus publishing and MCP) | 2% | Yes |
+| File storage | 1 GB | about 330 MB at peak | 33% | Yes, for one brand |
+| Egress | 5 GB | about 1.5 GB (each file fetched about 3 times) | 30% | Yes |
+| Database | 500 MB | under 50 MB if cron history is pruned | 10% | Yes |
+| Instagram publishing | 50 per day (lower figure) | 1 per day | 2% | Yes |
+| Instagram API calls | 4,800 × impressions per day | about 1,600 per day (10 posts every 10 minutes) | 33% at 1 impression | Yes, unless the account has none |
+
+Storage passes 50% with a second brand posting at the same rate, or about three 50 MB videos a week.
+Ways to stay under: compress videos, upload closer to the publish date, or delete media sooner than 7 days.
