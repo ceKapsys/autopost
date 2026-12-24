@@ -3,6 +3,7 @@ import { DEFAULT_TIMEZONE } from '../config'
 import { run, supabase } from '../lib/supabase'
 import { message, useLoad } from '../lib/useLoad'
 import { Accounts } from './Accounts'
+import { ClaudeConnection } from './Claude'
 import { FaqRules, ReplyLimits } from './Replies'
 import { Empty, ErrorNote, Loaded, Page, Switch } from '../ui'
 
@@ -40,6 +41,8 @@ export function Settings() {
       </Loaded>
       <h2 className="pt-4 text-lg font-semibold">Automatic replies</h2>
       <ReplyLimits />
+      <h2 className="pt-4 text-lg font-semibold">Claude</h2>
+      <ClaudeConnection />
       <h2 className="pt-4 text-lg font-semibold">Usage</h2>
       <Empty title="Not built yet">The usage page arrives in Phase 6.</Empty>
       <button className="btn" onClick={() => void supabase.auth.signOut()}>Sign out</button>

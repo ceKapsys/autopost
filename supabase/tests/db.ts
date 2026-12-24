@@ -29,9 +29,12 @@ export async function openDb(): Promise<Db> {
 export const OWNER = '00000000-0000-4000-8000-000000000001'
 export const STRANGER = '00000000-0000-4000-8000-000000000002'
 
+export const CLAUDE_SESSION = '00000000-0000-4000-8000-000000000003'
+export const OWNER_SESSION = '00000000-0000-4000-8000-000000000004'
+
 export const claims = {
-  human: { role: 'authenticated', sub: OWNER },
-  claude: { role: 'authenticated', sub: OWNER, client_id: 'claude-connector' },
+  human: { role: 'authenticated', sub: OWNER, session_id: OWNER_SESSION },
+  claude: { role: 'authenticated', sub: OWNER, client_id: 'claude-connector', session_id: CLAUDE_SESSION },
   stranger: { role: 'authenticated', sub: STRANGER },
   service: { role: 'service_role' },
   anon: { role: 'anon' },

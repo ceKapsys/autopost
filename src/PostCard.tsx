@@ -35,6 +35,7 @@ export function PostCard({ target: t, select, children }: { target: Target; sele
         </div>
         <Badge status={t.status} />
       </header>
+      {t.posts.title && <p className="text-sm break-words text-muted">Title, not published: {t.posts.title}</p>}
       {t.final_text && <p className="break-words whitespace-pre-line">{t.final_text}</p>}
       {t.posts.link_url && t.accounts.platform === 'facebook' && (
         <p className="break-all text-sm text-brand">{t.posts.link_url}</p>

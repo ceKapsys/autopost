@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({
   session: null as null | { user: { id: string } }, owner: true, paused: false, fail: '' as string,
   updates: [] as unknown[], rows: {} as Record<string, unknown[]>, calls: [] as unknown[],
+  auth: null as unknown, grants: { data: [] as unknown, error: null as unknown },
 }))
 
 vi.mock('./lib/supabase', async () => {
@@ -24,8 +25,11 @@ vi.mock('./lib/supabase', async () => {
     })
     return q
   }
+  const record = (name: string) => async (arg: unknown) => { state.calls.push([name, arg]); return { data: {}, error: null } }
   return {
     configured: true,
+    connectorUrl: 'https://project.test/functions/v1/mcp',
+    go: (to: string) => { state.calls.push(['go', to]) },
     run: async (p: any) => { const { data, error } = await p; if (error) throw new Error(error.message); return data },
     supabase: {
       from: query,
@@ -38,6 +42,12 @@ vi.mock('./lib/supabase', async () => {
         onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
         signInWithPassword: async () => ({ error: { code: 'invalid_credentials', message: 'x' } }),
         signOut: vi.fn(),
+        oauth: {
+          getAuthorizationDetails: async () => ({ data: state.auth, error: null }),
+          approveAuthorization: record('approve'), denyAuthorization: record('deny'),
+          listGrants: async () => state.grants,
+          revokeGrant: async (a: unknown) => { state.calls.push(['revoke', a]); state.grants = { data: [], error: null }; return { data: {}, error: null } },
+        },
       },
     },
   }
@@ -47,7 +57,7 @@ import { App } from './App'
 import { moveToDay } from './screens/Calendar'
 const open = (path = '/') => render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
 
-beforeEach(() => Object.assign(state, { session: { user: { id: 'u' } }, owner: true, paused: false, fail: '', updates: [], rows: {}, calls: [] }))
+beforeEach(() => Object.assign(state, { session: { user: { id: 'u' } }, owner: true, paused: false, fail: '', updates: [], rows: {}, calls: [], auth: null, grants: { data: [], error: null } }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 it('asks for sign-in and explains a wrong password', async () => {
@@ -147,4 +157,40 @@ it('cannot send an empty reply, and warns on a sensitive comment', async () => {
   open('/comments')
   expect((await screen.findByRole('button', { name: 'Approve and send' }) as HTMLButtonElement).disabled).toBe(true)
   expect(screen.getByText(/Don't confirm that they are a patient/)).toBeTruthy()
+})
+
+const asked = (redirect_uri = 'https://claude.ai/api/mcp/auth_callback') => ({
+  authorization_id: 'a1', redirect_uri, client: { id: 'c', name: 'Claude' }, user: { id: 'u', email: 'me@example.test' }, scope: 'email',
+})
+it('asks before connecting Claude, and says what it cannot do', async () => {
+  state.auth = asked()
+  open('/oauth/consent?authorization_id=a1')
+  expect(await screen.findByText('approve, publish or send anything')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(state.calls).toEqual([])
+  await userEvent.click(screen.getByRole('button', { name: 'Allow' }))
+  expect(state.calls).toEqual([['approve', 'a1']])
+})
+it('warns when the request would not go back to Claude, and can refuse', async () => {
+  state.auth = asked('https://claude.ai.evil.test/cb')
+  open('/oauth/consent?authorization_id=a1')
+  expect((await screen.findByRole('alert')).textContent).toMatch(/not Claude's address/)
+  await userEvent.click(screen.getByRole('button', { name: 'Refuse' }))
+  expect(state.calls).toEqual([['deny', 'a1']])
+})
+it('goes straight back when Claude was allowed before, and needs a sign-in either way', async () => {
+  state.auth = { redirect_url: 'https://claude.ai/done' }
+  open('/oauth/consent?authorization_id=a1')
+  await waitFor(() => expect(state.calls).toEqual([['go', 'https://claude.ai/done']]))
+  cleanup()
+  state.session = null
+  open('/oauth/consent?authorization_id=a1')
+  expect(await screen.findByLabelText('Password')).toBeTruthy()
+})
+it('shows the Claude connection and disconnects it', async () => {
+  state.grants = { data: [{ client: { id: 'c1', name: 'Claude' }, scopes: ['email'], granted_at: '2026-12-24T10:00:00Z' }], error: null }
+  open('/settings')
+  await userEvent.click(await screen.findByRole('button', { name: 'Disconnect Claude' }))
+  expect(state.calls).toContainEqual(['revoke', { clientId: 'c1' }])
+  expect(await screen.findByText(/^Not connected/)).toBeTruthy()
 })

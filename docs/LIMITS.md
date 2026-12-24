@@ -1,7 +1,7 @@
 # Limits and platform facts
 
 Checked **24 December 2026** against official pages unless a row says otherwise.
-Re-check before Phases 3, 5 and 6.
+Re-check before Phases 3 and 6. The Claude and OAuth rows were checked again for Phase 5 on 24 December 2026.
 
 Status: **Confirmed** = stated in official docs. **Conflict** = official pages disagree.
 **Unconfirmed** = no official statement; needs a real test.
@@ -40,13 +40,16 @@ the build is a plain static site and the Cloudflare headers file is already incl
 | Vault encrypts secrets at rest | Confirmed; docs name no plan limit | [Vault](https://supabase.com/docs/guides/database/vault) | Store Meta tokens there |
 | OAuth 2.1 server is in **beta**, on all plans, no separate charge | Confirmed | [OAuth server](https://supabase.com/docs/guides/auth/oauth-server/getting-started), [MCP auth](https://supabase.com/docs/guides/auth/oauth-server/mcp-authentication) | Usable for the MCP server |
 | OAuth clients receive a normal user token, marked with a `client_id` claim | Confirmed | [Token security](https://supabase.com/docs/guides/auth/oauth-server/token-security) | See "Security consequence" below |
+| Access tokens last 1 hour and are renewed; custom scopes are not supported | Confirmed | [OAuth flows](https://supabase.com/docs/guides/auth/oauth-server/oauth-flows) | The database, not a scope, limits what Claude can do |
+| An OAuth client's token is refused for changing the password or email, adding a second factor, or approving another app | Not documented; tested on the local stack | `supabase/tests/stack.test.ts` | Claude's token cannot take over the owner's login |
+| Tokens are issued for `authenticated`, not for one server's address, although the MCP specification asks servers to check that a token was issued for them | Confirmed gap | [Token security](https://supabase.com/docs/guides/auth/oauth-server/token-security), [MCP authorization](https://modelcontextprotocol.io/specification/latest/basic/authorization) | The server accepts only a token that belongs to a registered client with a live session. Claude is the only registered client |
 
 ### Security consequence
 
 Claude's connector token represents the owner's own login. Without extra rules it could call the
 Supabase data API directly and skip our MCP tools. Leaving out an "approve" tool is therefore not enough.
 Approve, publish and send must reject any token that has a `client_id` claim, inside the database.
-The Phase 5 security test must attack the data API directly as well as the MCP endpoint.
+The Phase 5 tests attack the data API directly as well as the MCP endpoint, and all of those calls are refused.
 
 ## Meta
 
@@ -78,13 +81,18 @@ Permissions used (listed with reasons in `META_SETUP.md`): `pages_show_list`, `p
 | Fact | Status | Source | Effect |
 |---|---|---|---|
 | Custom connectors support OAuth (automatic registration, client metadata document, or your own client ID), a fixed key in a request header, or no sign-in | Confirmed | [Authentication](https://claude.com/docs/connectors/building/authentication) | Use OAuth with a pre-registered client and keep open registration off |
+| Redirect address is `https://claude.ai/api/mcp/auth_callback`; a client ID with no secret works, using PKCE | Confirmed | [Authentication](https://claude.com/docs/connectors/building/authentication) | No secret to store or paste anywhere |
+| Claude needs a 401 answer that names the sign-in details, and waits 10 seconds for sign-in answers | Confirmed | Same page | Built and tested |
+| Limits on tool result size or tool time | Unconfirmed; no official statement found | [Testing](https://claude.com/docs/connectors/building/testing) | Results are kept small: at most 40 posts, 50 results or 50 comments per call |
+| Current MCP specification is 2026-07-28; official TypeScript SDK is 2.6.0 | Confirmed | [Transports](https://modelcontextprotocol.io/specification/latest/basic/transports), [SDK](https://github.com/modelcontextprotocol/typescript-sdk) | The server answers both this version and the 2025 one |
 | Available on every plan; Free is limited to one custom connector | Confirmed | [Custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) | No extra cost |
 | Duet needs Pro, Max, Ultra or Team; Bangladesh is on the supported list | Confirmed | [Duet](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet) | Depends on the plan's billing country |
-| Duet uses "the apps you've connected in Claude"; Anthropic does not say whether that includes custom connectors | Unconfirmed | Same page | Test in Phase 5 |
+| Duet uses "the apps you've connected in Claude"; Anthropic does not say whether that includes custom connectors | Unconfirmed | Same page | Test with step 6 of `DUET_SETUP.md` |
 | Custom connectors work in Duet **chats** | Third party, 12 December 2026 | [Corsair](https://corsair.dev/blog/claude-duet-connectors) | Encouraging |
 | Duet **scheduled runs** "can't reach my custom connectors" | Third party, 21 October 2026, during preview | [Every](https://every.to/vibe-check/vibe-check-duet-anthropic-s-always-on-agent) | Do not depend on Duet for the four tasks |
-| Claude's own cloud scheduled tasks can use the connectors on your account | Confirmed | [Scheduled tasks](https://claude.com/docs/cowork/scheduled-tasks) | Default for the four tasks |
-| A tool set to "Always ask" can stall a scheduled task | Confirmed | Same page | Set PostPilot tools to allowed; the server enforces approval |
+| Claude's own cloud scheduled tasks can use the connectors on your account | Confirmed | [Scheduled tasks](https://claude.com/docs/cowork/scheduled-tasks) | Default for the four tasks; needs a paid plan |
+| Which time zone a scheduled task uses | Unconfirmed; not stated | Same page | Name Dhaka time in the request and check the first run |
+| A tool set to "Always ask" can stall a scheduled task | Confirmed | Same page | Allow the eight tools the tasks need; the server enforces approval |
 | Duet has its own cloud browser and can use saved logins | Confirmed | [Duet](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet) | Never save or enter the dashboard login there, or Duet could reach Approvals |
 
 ## Expected monthly use (estimate)

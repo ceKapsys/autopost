@@ -5,6 +5,7 @@ professional accounts. Claude drafts through a connector; a person approves ever
 
 - [Setup](docs/SETUP.md)
 - [Meta setup and visibility test](docs/META_SETUP.md)
+- [Connect Claude and set up the four tasks](docs/DUET_SETUP.md)
 - [Limits and platform facts](docs/LIMITS.md)
 
 | Phase | State |
@@ -13,7 +14,7 @@ professional accounts. Claude drafts through a connector; a person approves ever
 | 2. Scheduling with a mock platform | Built |
 | 3. Facebook and Instagram publishing | Next, after the [Meta visibility test](docs/META_SETUP.md) |
 | 4. Comments | Built, with test accounts |
-| 5. MCP server | |
+| 5. MCP server for Claude | Built, tested with the official MCP client; not yet with Claude itself |
 | 6. Deployment | |
 
 ## Commands
@@ -63,3 +64,16 @@ Keyword lists make mistakes in both directions, so they only decide what waits, 
 them, edit `private.category_words` in the Supabase SQL Editor.
 
 Pausing stops all posts and replies. Collecting comments continues, because it only reads.
+
+## What Claude can do
+
+`supabase/functions/mcp` is a remote MCP server (official TypeScript SDK, Streamable HTTP). It has ten tools:
+five read, and five save drafts, propose times or flag comments. Sign-in goes through Supabase Auth.
+
+The function holds no key that could do more. It passes Claude's own token to the database, where the `mcp_*`
+functions in `supabase/migrations/*_mcp.sql` are the only thing that token can use. What they write is always
+pending approval. Disconnecting Claude in Settings works at once.
+
+`supabase/tests/mcp.test.ts` proves that no call can approve, publish or send: through every tool with hostile
+input, through every database function a signed-in token can reach, and against the triggers with all other
+protections removed. A new database function fails that test until someone adds it there on purpose.

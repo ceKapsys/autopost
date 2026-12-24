@@ -1,16 +1,17 @@
 // End-to-end checks through the real Supabase Auth, Data API and Storage.
 // Skipped unless a local stack is running; use `npm run test:stack`.
-import { createHmac, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
+import { Client, type OAuthClientProvider, type StoredOAuthTokens, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-const { API_URL, PUBLISHABLE_KEY, SECRET_KEY, JWT_SECRET, DB_URL } = process.env
+const { API_URL, PUBLISHABLE_KEY, SECRET_KEY, DB_URL } = process.env
 const local = /^http:\/\/(127\.0\.0\.1|localhost):/.test(API_URL ?? '')
 
 describe.skipIf(!local)('real stack', () => {
   const email = `owner-${randomUUID()}@example.test`
   const password = randomUUID()
-  let db: pg.Client, owner: string, claude: string, userId: string
+  let db: pg.Client, mcp: Client, owner: string, claude: string, userId: string
   let brand: string, post: string, target: string
 
   const api = async (path: string, token: string | null, init: { method?: string; body?: unknown; key?: string } = {}) => {
@@ -29,12 +30,37 @@ describe.skipIf(!local)('real stack', () => {
   const service = (path: string, init = {}) => api(path, null, { ...init, key: SECRET_KEY })
   const status = async () => (await db.query('select status from post_targets where id = $1', [target])).rows[0].status
 
-  /** The token Supabase would give an OAuth client: the owner's own claims plus client_id. */
-  const asOAuthClient = (token: string) => {
-    const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString())
-    const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
-    const head = `${enc({ alg: 'HS256', typ: 'JWT' })}.${enc({ ...claims, client_id: randomUUID() })}`
-    return `${head}.${createHmac('sha256', JWT_SECRET!).update(head).digest('base64url')}`
+  const CALLBACK = 'https://claude.ai/api/mcp/auth_callback'
+  const MCP = new URL(`${API_URL}/functions/v1/mcp`)
+  let clientId: string, tokens: StoredOAuthTokens | undefined
+
+  /** Connects the way Claude does: finds the sign-in page from the server's own 401, then the owner allows it. */
+  const connectClaude = async () => {
+    let verifier = '', code = ''
+    const authProvider: OAuthClientProvider = {
+      redirectUrl: CALLBACK,
+      clientMetadata: { redirect_uris: [CALLBACK], token_endpoint_auth_method: 'none' },
+      clientInformation: () => ({ client_id: clientId }),
+      tokens: () => tokens,
+      saveTokens: t => { tokens = t },
+      saveCodeVerifier: v => { verifier = v },
+      codeVerifier: () => verifier,
+      redirectToAuthorization: async to => {
+        const page = (await fetch(to, { redirect: 'manual' })).headers.get('location')!
+        expect(page).toContain('/oauth/consent?')
+        const id = new URL(page).searchParams.get('authorization_id')
+        await api(`/auth/v1/oauth/authorizations/${id}`, owner)
+        const done = await api(`/auth/v1/oauth/authorizations/${id}/consent`, owner, { body: { action: 'approve' } })
+        code = new URL(done.body.redirect_url).searchParams.get('code')!
+      },
+    }
+    const open = () => new StreamableHTTPClientTransport(MCP, { authProvider })
+    const first = open()
+    await expect(new Client({ name: 'test', version: '1' }).connect(first)).rejects.toThrow()
+    await first.finishAuth(code)
+    const client = new Client({ name: 'test', version: '1' }, { versionNegotiation: { mode: 'auto' } })
+    await client.connect(open())
+    return client
   }
 
   beforeAll(async () => {
@@ -47,7 +73,12 @@ describe.skipIf(!local)('real stack', () => {
     const login = await api('/auth/v1/token?grant_type=password', null, { body: { email, password } })
     expect(login.status).toBe(200)
     owner = login.body.access_token
-    claude = asOAuthClient(owner)
+    const app = await service('/auth/v1/admin/oauth/clients', { body: {
+      client_name: 'Claude', redirect_uris: [CALLBACK], client_type: 'public', token_endpoint_auth_method: 'none' } })
+    expect(app.status, JSON.stringify(app.body)).toBe(201)
+    clientId = app.body.client_id
+    mcp = await connectClaude()
+    claude = tokens!.access_token
     brand = (await api('/rest/v1/brands?select=id', owner, { body: { name: 'Stack test' } })).body[0].id
     const account = (await service('/rest/v1/accounts?select=id',
       { body: { brand_id: brand, platform: 'facebook', platform_id: randomUUID(), name: 'Page' } })).body[0].id
@@ -64,6 +95,8 @@ describe.skipIf(!local)('real stack', () => {
     await db.query('delete from posts where id = $1', [post])
     await db.query('delete from accounts where brand_id = $1', [brand])
     await db.query('delete from brands where id = $1', [brand])
+    await mcp?.close()
+    await db.query('delete from auth.oauth_clients where id = $1', [clientId ?? randomUUID()])
     await db.query('delete from auth.users where id = $1', [userId])
     await db.query('delete from private.allowed_emails where email = $1', [email])
     await db.end()
@@ -141,5 +174,63 @@ describe.skipIf(!local)('real stack', () => {
       method: 'DELETE', headers: { apikey: PUBLISHABLE_KEY!, authorization: `Bearer ${owner}` },
     })
     expect(del.status).toBe(200)
+  })
+
+  it('lets Claude save a draft through the real sign-in, and the owner see it', async () => {
+    const call = async (name: string, args = {}) => {
+      const r = await mcp.callTool({ name, arguments: args }) as { isError?: boolean; content: { text: string }[] }
+      expect(r.isError, r.content[0].text).toBeFalsy()
+      return JSON.parse(r.content[0].text)
+    }
+    const mine = (await call('list_brands')).brands.find((b: { brand_id: string }) => b.brand_id === brand)
+    const made = await call('create_post_draft', { brand_id: brand, idempotency_key: 'stack-test-1', title: 'ক', base_text: 'হ্যালো',
+      versions: [{ account_id: mine.accounts[0].account_id, text: 'হ্যালো', time: mine.accounts[0].free_slots[0].time }] })
+    const seen = await api(`/rest/v1/post_targets?select=id,status,final_text,posts(created_by)&post_id=eq.${made.post.post_id}`, owner)
+    expect(seen.body).toEqual([expect.objectContaining({ status: 'pending_approval', final_text: 'হ্যালো', posts: { created_by: 'claude' } })])
+    await db.query('delete from posts where id = $1', [made.post.post_id])
+  })
+
+  it('does not accept the owner\'s dashboard token as Claude', async () => {
+    const r = await fetch(MCP, { method: 'POST', headers: { authorization: `Bearer ${owner}` } })
+    expect(r.status).toBe(401)
+  })
+
+  it('gives Claude\'s token no power over the owner\'s login', async () => {
+    const tries: [string, string, unknown?][] = [
+      ['PUT', '/auth/v1/user', { password: 'attacker-password-1' }], ['PUT', '/auth/v1/user', { email: 'evil@example.test' }],
+      ['POST', '/auth/v1/factors', { factor_type: 'totp' }], ['GET', '/auth/v1/user/oauth/grants'],
+      ['POST', `/auth/v1/oauth/authorizations/${randomUUID()}/consent`, { action: 'approve' }],
+    ]
+    for (const [method, path, body] of tries) {
+      const r = await api(path, claude, { method, body })
+      expect(r.status, `${method} ${path}`).toBe(403)
+      expect(r.body.msg).toMatch(/OAuth client access tokens are not allowed/)
+    }
+    const swap = await api('/auth/v1/token?grant_type=refresh_token', null, { body: { refresh_token: tokens!.refresh_token } })
+    expect(swap.status).toBe(400)
+    expect((await api('/auth/v1/token?grant_type=password', null, { body: { email, password } })).status).toBe(200)
+  })
+
+  it('lets nobody register another app, or send the code elsewhere', async () => {
+    const r = await api('/auth/v1/oauth/clients/register', null, { body: { client_name: 'x', redirect_uris: ['https://evil.test/cb'] } })
+    expect(r.status).toBe(403)
+    const q = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: 'https://evil.test/cb', state: 's',
+      code_challenge: 'x'.repeat(43), code_challenge_method: 'S256' })
+    const bad = await fetch(`${API_URL}/auth/v1/oauth/authorize?${q}`, { redirect: 'manual' })
+    expect(bad.headers.get('location') ?? '').not.toContain('authorization_id')
+  })
+
+  it('renews its own access, and loses it at once when disconnected', async () => {
+    const renew = () => fetch(`${API_URL}/auth/v1/oauth/token`, { method: 'POST',
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: tokens!.refresh_token!, client_id: clientId }) })
+    const r = await renew()
+    expect(r.status).toBe(200)
+    tokens = await r.json() as StoredOAuthTokens
+    const ask = () => fetch(MCP, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), headers: {
+      authorization: `Bearer ${tokens!.access_token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' } })
+    expect((await ask()).status).toBe(200)
+    expect((await api(`/auth/v1/user/oauth/grants?client_id=${clientId}`, owner, { method: 'DELETE' })).status).toBeLessThan(300)
+    expect((await ask()).status).toBe(401)
+    expect((await renew()).status).toBeGreaterThanOrEqual(400)
   })
 })

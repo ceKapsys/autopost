@@ -86,6 +86,10 @@ npx supabase functions deploy comments-sync
 npx supabase functions deploy reply-worker
 ```
 
+```bash
+npx supabase functions deploy mcp --no-verify-jwt
+```
+
 In **SQL Editor**, tell the timer where the workers are. Use your own project URL, with no slash at the end:
 
 ```sql
@@ -99,6 +103,10 @@ show as Published in the Calendar within two minutes. Test accounts publish nowh
 
 To try comments, add an FAQ rule in Settings, open **Comments > Try it with a test comment**, add one, then press
 **Check now**.
+
+## 7. Connect Claude
+
+Follow [DUET_SETUP.md](DUET_SETUP.md).
 
 ## If something is wrong
 
