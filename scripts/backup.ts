@@ -12,8 +12,8 @@ const missing: string[] = []
 for (const f of files(backup)) {
   const to = join(FOLDER, 'media', f.storage_path)
   if (existsSync(to) && statSync(to).size === f.size_bytes) continue
-  const res = await fetch(db.storage.from('media').getPublicUrl(f.storage_path).data.publicUrl)
-  const body = res.ok ? Buffer.from(await res.arrayBuffer()) : undefined
+  const { data } = await db.storage.from('media').download(f.storage_path)
+  const body = data ? Buffer.from(await data.arrayBuffer()) : undefined
   if (body?.length !== f.size_bytes) { missing.push(f.storage_path); continue }
   mkdirSync(dirname(to), { recursive: true })
   writeFileSync(to, body)

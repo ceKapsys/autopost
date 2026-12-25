@@ -12,7 +12,7 @@ const UPLOAD_TIME = 60_000 // the function itself is stopped after 150 seconds
  * "connections"). LinkedIn does not let this kind of app read posts or comments back, so `find` never finds one
  * and the owner settles an unclear outcome.
  */
-export function linkedin(token: string, mediaUrl: (path: string) => string, fetcher: Fetch = fetch): Platform {
+export function linkedin(token: string, mediaUrl: (path: string) => Promise<string>, fetcher: Fetch = fetch): Platform {
   async function api(method: 'GET' | 'POST', path: string, body?: unknown) {
     const res = await send(fetcher, 'LinkedIn', `${API}/${path}`, {
       method, body: body === undefined ? undefined : JSON.stringify(body),
@@ -41,7 +41,7 @@ export function linkedin(token: string, mediaUrl: (path: string) => string, fetc
   async function upload(owner: string, m: Job['media'][number], stopAt: number): Promise<string> {
     const inTime = () => { if (Date.now() > stopAt) throw new PlatformError('temporary', 'Uploading to LinkedIn took too long.') }
     inTime()
-    const file = await send(fetcher, 'Storage', mediaUrl(m.path), {}, 30_000)
+    const file = await send(fetcher, 'Storage', await mediaUrl(m.path), {}, 30_000)
     if (!file.ok) throw new PlatformError('temporary', 'The photo or video could not be read from storage.')
     const bytes = new Uint8Array(await file.arrayBuffer())
     if (!isVideo(m)) {

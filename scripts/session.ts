@@ -56,4 +56,4 @@ export async function run<T>(query: PromiseLike<{ data: T; error: { message: str
 
 export type Backup = { format: number; made_at: string; tables: Record<string, Record<string, unknown>[]> }
 export const files = (b: Backup) =>
-  b.tables['public.media'].filter(m => !m.file_deleted && !m.removed_at) as { storage_path: string; mime_type: string; size_bytes: number }[]
+  b.tables['public.media'].filter(m => m.storage_path && !m.file_deleted && !m.removed_at) as { storage_path: string; mime_type: string; size_bytes: number }[]

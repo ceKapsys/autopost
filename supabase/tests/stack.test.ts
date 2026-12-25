@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs'
 import { Client, type OAuthClientProvider, type StoredOAuthTokens, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { supabaseBackend } from '../functions/_shared/backend'
+import { mockPlatform } from '../functions/_shared/mock'
+import { runWorker } from '../functions/_shared/worker'
 import { loadCodecs } from '../functions/mcp/codecs'
 import { mp4, paint } from './pictures'
 
@@ -168,7 +171,7 @@ describe.skipIf(!local)('real stack', () => {
     await db.query('delete from vault.secrets where id = $1', [v.id])
   })
 
-  it('allows media uploads only from the dashboard, readable by exact address', async () => {
+  it('keeps files private: only the dashboard uploads, and only a signed link opens them', async () => {
     const path = `${randomUUID()}/${randomUUID()}.jpg`
     const put = (token: string, p: string) => fetch(`${API_URL}/storage/v1/object/media/${p}`, {
       method: 'POST', body: Buffer.from([0xff, 0xd8, 0xff]),
@@ -177,7 +180,14 @@ describe.skipIf(!local)('real stack', () => {
     expect((await put(claude, path)).ok).toBe(false)
     expect((await put(owner, 'guessable.jpg')).ok).toBe(false)
     expect((await put(owner, path)).status).toBe(200)
-    expect((await fetch(`${API_URL}/storage/v1/object/public/media/${path}`)).status).toBe(200)
+    for (const where of ['public/media', 'media', 'authenticated/media']) expect((await fetch(`${API_URL}/storage/v1/object/${where}/${path}`)).ok, where).toBe(false)
+    const sign = (token: string) => api('/storage/v1/object/sign/media', token, { body: { expiresIn: 3600, paths: [path] } })
+    const [mine] = (await sign(owner)).body
+    expect((await fetch(`${API_URL}/storage/v1${mine.signedURL}`)).status).toBe(200)
+    expect((await fetch(`${API_URL}/storage/v1${mine.signedURL.replace(path, `${randomUUID()}/${randomUUID()}.jpg`)}`)).ok).toBe(false)
+    expect((await sign(claude)).body).toEqual([expect.objectContaining({ signedURL: null })]) // not in Claude's library
+    // What a platform gets.
+    expect((await fetch(await supabaseBackend(API_URL!, SECRET_KEY!).mediaUrl(path))).status).toBe(200)
     const list = (token: string) => api('/storage/v1/object/list/media', token, { body: { prefix: path.split('/')[0] } })
     expect((await list(claude)).body).toEqual([])
     const del = await fetch(`${API_URL}/storage/v1/object/media/${path}`, {
@@ -198,54 +208,73 @@ describe.skipIf(!local)('real stack', () => {
   it('takes a photo and a video from Claude, shows the owner a form, and posts only after the answer', async () => {
     const codecs = loadCodecs(async p => readFileSync(new URL(`../../node_modules/@jsquash/${p}`, import.meta.url)))
     const mine = (await call('list_brands')).brands.find((b: { brand_id: string }) => b.brand_id === brand)
-    const { post: made } = await call('create_post_draft', { brand_id: brand, idempotency_key: 'stack-test-2', title: 'ছবি', base_text: 'ছবি',
-      versions: [{ account_id: mine.accounts[0].account_id, text: 'ছবি', time: mine.accounts[0].free_slots[1].time }] })
-    const paths: string[] = []
+    const ids: string[] = []
+    let made: { post_id: string; revision: number } | undefined
+    const here = async (bucket: string) => (await db.query('select name from storage.objects where bucket_id = $1 and name like $2 order by name', [bucket, `${brand}/%`])).rows.map(r => r.name)
     try {
-      const send = async (file: Uint8Array, type: string) => {
-        const up = await call('create_upload_link', { post_id: made.post_id, file_type: type })
-        const link = /'(https?:[^']+)'$/.exec(up.command)![1]
-        expect(new URL(link).origin).toBe(API_URL)
-        const put = (t = type) => fetch(link, { method: 'PUT', body: file as BodyInit, headers: { 'content-type': t } })
+      const send = async (file: Uint8Array, type: string, key: string) => {
+        const args = { brand_id: brand, filename: 'ছবি', mime_type: type, size_bytes: file.length, idempotency_key: key }
+        const up = await call('request_media_upload', args)
+        ids.push(up.media_id)
+        expect(new URL(up.upload_url).origin).toBe(API_URL)
+        expect(await call('request_media_upload', args)).toMatchObject({ media_id: up.media_id, already_existed: true })
+        const put = (t = type) => fetch(up.upload_url, { method: 'PUT', body: file as BodyInit, headers: { 'content-type': t } })
         expect((await put('text/html')).ok).toBe(false)
         const r = await put()
         expect(r.status, await r.text()).toBe(200)
         expect((await put()).ok).toBe(false) // one file for each link
-        const path = new URL(link).pathname.split('/').at(-1)!
-        for (const where of ['public/inbox', 'inbox']) expect((await fetch(`${API_URL}/storage/v1/object/${where}/${path}`)).ok).toBe(false)
-        return up.upload_id as string
+        for (const where of ['public/inbox', 'inbox']) expect((await fetch(`${API_URL}/storage/v1/object/${where}/${brand}/${up.media_id}`)).ok).toBe(false)
+        return call('confirm_media_upload', { media_id: up.media_id })
+      }
+      const open = async (link: string) => {
+        const res = await fetch(link)
+        return [res.status, res.headers.get('content-type'), (await res.arrayBuffer()).byteLength]
       }
       // As large as the photos of most phones.
-      const photo = await send(await codecs.encode(paint(4032, 3024)), 'image/jpeg')
-      const first = await call('add_media', { post_id: made.post_id, upload_id: photo, description: 'লাল' })
-      expect(first.post.photos_and_videos).toMatchObject([{ kind: 'photo', width: 1440, height: 1080, description: 'লাল' }])
-      const { rows } = await db.query('select storage_path, size_bytes from media where id = $1', [first.media_id])
-      paths.push(rows[0].storage_path)
-      const seen = await fetch(`${API_URL}/storage/v1/object/public/media/${rows[0].storage_path}`)
-      expect([seen.status, seen.headers.get('content-type'), (await seen.arrayBuffer()).byteLength]).toEqual([200, 'image/jpeg', Number(rows[0].size_bytes)])
-      await call('remove_media', { post_id: made.post_id, media_id: first.media_id })
+      const photo = await send(await codecs.encode(paint(4032, 3024)), 'image/jpeg', 'stack-photo')
+      expect(photo).toMatchObject({ status: 'ready', kind: 'photo', width: 1440, height: 1080 })
+      expect(await open(photo.preview_url)).toEqual([200, 'image/jpeg', photo.size_bytes])
 
       const clip = new Uint8Array(45 * 1024 * 1024) // nearly the largest that is allowed
-      const real = mp4({ seconds: 30 }), rest = new DataView(clip.buffer)
+      const real = mp4({ seconds: 30, brand: 'qt  ' }), rest = new DataView(clip.buffer)
       clip.set(real); rest.setUint32(real.length, clip.length - real.length); clip.set(new TextEncoder().encode('free'), real.length + 4)
-      const second = await call('add_media', { post_id: made.post_id, upload_id: await send(clip, 'video/mp4') })
-      expect(second.post.photos_and_videos).toMatchObject([{ kind: 'video', width: 1280, height: 720 }])
-      paths.push((await db.query('select storage_path from media where id = $1', [second.media_id])).rows[0].storage_path)
+      const video = await send(clip, 'video/quicktime', 'stack-video')
+      expect(video).toMatchObject({ status: 'ready', kind: 'video', mime_type: 'video/quicktime', width: 1280, height: 720, duration_ms: 30_000 })
+      expect(await open(video.preview_url)).toEqual([200, 'video/quicktime', clip.length])
 
-      const [now] = (await call('get_calendar', { post_id: made.post_id })).posts
-      const ask = () => mcp.callTool({ name: 'approve_post', arguments: { post_id: made.post_id, revision: now.revision } }) as Promise<{ isError?: boolean; content: { text: string }[] }>
+      expect(await send(new TextEncoder().encode('hello there, no picture'), 'image/png', 'stack-bad')).toMatchObject({ status: 'rejected', rejection_reason: expect.stringMatching(/Only JPEG/) })
+      const inside = await mcp.callTool({ name: 'import_media_from_url', arguments: { brand_id: brand, url: 'https://169.254.169.254/x.jpg', idempotency_key: 'stack-inside' } }) as { isError?: boolean; content: { text: string }[] }
+      expect(inside).toMatchObject({ isError: true, content: [{ text: 'The address must be a public website.' }] })
+
+      // The worker empties the place where files arrive, and leaves the checked ones.
+      expect((await here('inbox')).sort()).toEqual(ids.map(i => `${brand}/${i}`).sort())
+      const backend = supabaseBackend(API_URL!, SECRET_KEY!)
+      await runWorker(backend, () => mockPlatform(backend))
+      expect(await here('inbox')).toEqual([])
+      expect(await here('media')).toEqual([`${brand}/${photo.media_id}.jpg`, `${brand}/${video.media_id}.mov`].sort())
+
+      made = (await call('create_post_draft', { brand_id: brand, idempotency_key: 'stack-test-2', title: 'ছবি', base_text: 'ছবি',
+        versions: [{ account_id: mine.accounts[0].account_id, text: 'ছবি', time: mine.accounts[0].free_slots[1].time, media: [{ media_id: photo.media_id, alt_text: 'লাল' }] }] })).post
+      expect(made).toMatchObject({ versions: [{ status: 'pending_approval', still_needs: null, media: [{ media_id: photo.media_id, alt_text: 'লাল' }] }] })
+      const swapped = await call('update_post_draft', { post_id: made!.post_id, revision: made!.revision, versions: [{ account_id: mine.accounts[0].account_id, media: [{ media_id: video.media_id }] }] })
+      expect(swapped.post.versions[0].media).toMatchObject([{ position: 1, media_id: video.media_id, preview_url: expect.stringMatching(/^http.*token=/) }])
+      expect((await call('list_media', { brand_id: brand, limit: 2 })).next_cursor).toBeTruthy()
+      expect(await call('delete_media', { media_id: photo.media_id })).toEqual({ media_id: photo.media_id, deleted: true })
+      await runWorker(backend, () => mockPlatform(backend))
+      expect(await here('media')).toEqual([`${brand}/${video.media_id}.mov`])
+
+      const [now] = (await call('get_calendar', { post_id: made!.post_id })).posts
+      const ask = () => mcp.callTool({ name: 'approve_post', arguments: { post_id: now.post_id, revision: now.revision } }) as Promise<{ isError?: boolean; content: { text: string }[] }>
       expect((await ask()).content[0].text).toMatch(/turned off/)
       expect(await api('/rest/v1/rpc/claude_approval', claude, { body: { p_on: true } })).toMatchObject({ status: 403 })
       expect(await api('/rest/v1/rpc/claude_approval', owner, { body: { p_on: true } })).toEqual({ status: 200, body: true })
       expect(JSON.parse((await ask()).content[0].text)).toMatchObject({ approved: 1, post: { versions: [{ status: 'approved' }] } })
-      expect(forms).toEqual([expect.stringContaining('ছবি')])
-      expect(await call('hold_post', { post_id: made.post_id })).toMatchObject({ held: 1, post: { versions: [{ status: 'pending_approval' }] } })
+      expect(forms).toEqual([expect.stringMatching(/ছবি\n\n1\. video: no description\nhttp/)])
+      expect(await call('hold_post', { post_id: now.post_id })).toMatchObject({ held: 1, post: { versions: [{ status: 'pending_approval' }] } })
     } finally {
       await api('/rest/v1/rpc/claude_approval', owner, { body: { p_on: false } })
-      const { rows } = await db.query('select id, inbox_path from private.uploads where post_id = $1', [made.post_id])
-      await service('/storage/v1/object/inbox', { method: 'DELETE', body: { prefixes: rows.map(r => r.inbox_path) } })
-      await service('/storage/v1/object/media', { method: 'DELETE', body: { prefixes: paths } })
-      await db.query('delete from posts where id = $1', [made.post_id])
+      for (const bucket of ['inbox', 'media']) await service(`/storage/v1/object/${bucket}`, { method: 'DELETE', body: { prefixes: [...await here(bucket), 'none'] } })
+      if (made) await db.query('delete from posts where id = $1', [made.post_id])
       await db.query('delete from media where brand_id = $1', [brand])
     }
   }, 90_000)

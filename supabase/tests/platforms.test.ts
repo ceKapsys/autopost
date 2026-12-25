@@ -28,7 +28,7 @@ beforeEach(async () => {
   await db.q(`insert into auth.users (id, email, email_confirmed_at) values ($1, 'owner.test@example.test', now())`, [OWNER])
   await db.q(`insert into private.allowed_emails values ('owner.test@example.test')`)
   fake = fakePlatforms()
-  backend = { rpc: call.bind(null, 'service') as Backend['rpc'], deleteFiles: async () => {}, mediaUrl: p => `https://files.example.test/${p}` }
+  backend = { rpc: call.bind(null, 'service') as Backend['rpc'], deleteFiles: async () => {}, mediaUrl: async p => `https://files.example.test/${p}` }
   real = platforms(backend, APP.secret, fake.fetcher)
   brand = (await as(db, 'human', `insert into brands (name) values ('Test') returning id`))[0].id
   const add = async (platform: string, id: string, token: string, expires: string | null = null) => {
@@ -53,9 +53,10 @@ const file = async (kind: 'jpg' | 'mp4' = 'jpg', alt = '') => (await as(db, 'hum
   values ($1, gen_random_uuid() || '/' || gen_random_uuid() || '.' || $2, $3, 1000, 1080, 1080, $4) returning id`,
   [brand, kind, kind === 'jpg' ? 'image/jpeg' : 'video/mp4', alt]))[0].id as string
 /** An approved post that is due now. */
-async function due(account: string, text = 'নতুন অফার', media_ids: string[] = [], link_url: string | null = null) {
-  const post = (await as(db, 'human', 'select save_post($1::jsonb) id', [JSON.stringify({ brand_id: brand, title: '', base_text: text, link_url, media_ids,
-    action: 'approve', targets: [{ account_id: account, final_text: text, scheduled_at: new Date().toISOString() }] })]))[0].id
+async function due(account: string, text = 'নতুন অফার', files: string[] = [], link_url: string | null = null) {
+  const post = (await as(db, 'human', 'select save_post($1::jsonb) id', [JSON.stringify({ brand_id: brand, title: '', base_text: text, link_url,
+    action: 'approve', targets: [{ account_id: account, final_text: text, scheduled_at: new Date().toISOString(),
+      media: files.map(media_id => ({ media_id })) }] })]))[0].id
   const id = (await db.q('select id from post_targets where post_id = $1', [post]))[0].id as string
   await force(id, `scheduled_at = now() - interval '1 second'`)
   return id
@@ -73,6 +74,17 @@ const asked = (method: string, path: string) => fake.calls.filter(c => c.method 
 /** What a platform does to a token when the owner changes their password or removes the app. */
 const breakTokens = (to: string) => db.q('select vault.update_secret(vault_secret_id, $1) from private.account_tokens', [to])
 const account = async (id: string) => (await db.q('select status from accounts where id = $1', [id]))[0].status
+
+describe('files for the platforms', () => {
+  it.each(['facebook', 'instagram', 'linkedin'] as const)('that storage cannot give a link to are tried again later, and nothing goes out: %s', async where => {
+    const id = await due({ facebook: fb, instagram: ig, linkedin: li }[where], 'Hi', [await file(where === 'facebook' ? 'mp4' : 'jpg')])
+    if (where === 'linkedin') await press(id)
+    backend.mediaUrl = async () => { throw new Error('down') }
+    await work()
+    expect(await get(id)).toMatchObject({ status: 'publishing', submit_started_at: null, attempts: 1 })
+    expect(fake.calls.filter(c => c.method === 'POST')).toEqual([])
+  })
+})
 
 describe('Facebook', () => {
   it('publishes text with a link, once', async () => {

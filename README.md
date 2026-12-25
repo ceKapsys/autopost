@@ -57,7 +57,7 @@ Test accounts publish nowhere. These words in a post's text make a test account 
 ## How long files are kept
 
 A photo or video stays for as long as a post that uses it is not out, in every state: waiting, approved, held or failed.
-One day after the last version is published it is deleted. The day is there because Instagram and Facebook fetch the file
+It is deleted one day after the last of them is published. The day is there because Instagram and Facebook fetch the file
 themselves. Files of cancelled posts, and files never used, go after 7 days. The post's text and link stay.
 
 ## How comments are answered
@@ -108,17 +108,16 @@ Keep them true: a change to what is stored, for how long, or who handles it need
 
 ## What Claude can do
 
-`supabase/functions/mcp` is a remote MCP server (official TypeScript SDK, Streamable HTTP). It has fifteen tools:
-five read, eight save drafts, times, photos, videos or flags, and two approve or hold a post. Sign-in goes through
+`supabase/functions/mcp` is a remote MCP server (official TypeScript SDK, Streamable HTTP). It has seventeen
+tools: six read, nine save drafts, times, files or flags, and two approve or hold a post. Sign-in goes through
 Supabase Auth.
 
 The function holds no key that could do more. It passes Claude's own token to the database, where the `mcp_*`
-functions in `supabase/migrations/*_mcp.sql` and `*_media.sql` are the only thing that token can use. What they write is
-always pending approval. Disconnecting Claude in Settings works at once.
+functions in `supabase/migrations` are the only thing that token can use. What they write is always
+pending approval. Disconnecting Claude in Settings works at once.
 
-**Photos and videos.** Claude gives a public web address, or sends a file through a link that works once and for 2 hours.
-The function checks the file, turns photos into JPEG with WebAssembly ([jSquash](https://github.com/jamsinclair/jSquash)),
-and may store it only under the name the database gave out. An approved post must be held before its files can change.
+**Photos and videos.** Claude gives a public web address, or sends a file through a link that takes one file and works for
+2 hours. See [Attaching media from an MCP client](#attaching-media-from-an-mcp-client).
 
 **Approving in a chat.** Off until the owner turns it on in Settings. `approve_post` then makes Claude's app show the owner a
 form with everything that would go out. Only the answer "approve" leads to an approval, once, within 15 minutes, and only
@@ -129,6 +128,84 @@ it only makes a post wait. Nothing can publish or send, and replies are approved
 `supabase/tests/mcp.test.ts` proves that no call can approve alone, publish or send: through every tool with hostile
 input, through every database function a signed-in token can reach, and against the triggers with all other
 protections removed. A new database function fails that test until someone adds it there on purpose.
+
+## Attaching media from an MCP client
+
+Each version of a post, one for each account, has its own list of photos and videos in order. A file goes to a brand's
+library first, and is then attached. Nothing here approves or publishes: a changed list removes the approval, and every
+post still waits for the owner's approval.
+
+**1. Ask for a place.** `size_bytes` is the exact size of the file. `sha256` is optional: with it a damaged file is refused,
+and a file the brand already has is not sent twice.
+
+```json
+request_media_upload
+{ "brand_id": "BRAND", "filename": "offer.jpg", "mime_type": "image/jpeg", "size_bytes": 482133,
+  "sha256": "9f2c…", "idempotency_key": "eid-offer-photo-1" }
+```
+
+The answer has `media_id`, `status` "pending", `upload_url`, `headers`, `expires_at`, and the next step written as a `command`.
+
+**2. Send the file itself**, not a form, to `upload_url`:
+
+```bash
+curl --fail-with-body -T offer.jpg -H 'content-type: image/jpeg' 'UPLOAD_URL'
+```
+
+**3. Confirm.** The function reads the file and decides by its content, never by its name or stated type.
+
+```json
+confirm_media_upload
+{ "media_id": "MEDIA" }
+```
+
+`status` is now "ready", with the real type, size, width, height, length of a video and a `preview_url` for an hour. Or it is
+"rejected" with a `rejection_reason`: the file is deleted, and a new try needs a new `idempotency_key`.
+
+A file with a public address takes one step instead of three:
+
+```json
+import_media_from_url
+{ "brand_id": "BRAND", "url": "https://shop.example.com/offer.jpg", "idempotency_key": "eid-offer-photo-1" }
+```
+
+**4. Attach**, when creating a post or later. The order of the list is the order on the post.
+
+```json
+update_post_draft
+{ "post_id": "POST", "revision": 3,
+  "versions": [{ "account_id": "ACCOUNT", "media": [{ "media_id": "MEDIA", "alt_text": "A red box" }] }] }
+```
+
+| `media` | Effect |
+|---|---|
+| Left out | The files stay as they are |
+| A list | Replaces the whole list: use it to add, reorder or remove |
+| `[]` | Removes every file |
+
+`get_calendar` returns each version's `media` with a `preview_url`, and `still_needs` says exactly what is missing, such as
+"Photo 2 is 600 × 1200, too tall for Instagram". A file that does not fit the platform is saved with the draft, but the
+version cannot be approved until it does. `list_media` shows a brand's library and which posts use each file.
+`delete_media` refuses while a scheduled or published post uses the file, and names those posts.
+
+| Limit | Value |
+|---|---|
+| Photos | JPEG, PNG or WebP, 15 MB and 16.8 megapixels. Stored as JPEG, 1,440 pixels wide at most |
+| Videos | MP4 or MOV with H.264 or HEVC, 50 MB, 3 seconds to 15 minutes. LinkedIn takes MP4 only |
+| Files on a version | Instagram: 10, photos and videos mixed. Facebook: photos or 1 video. LinkedIn: 20 photos or 1 video. Claude attaches 10 at most |
+| Instagram photo shape | 4:5 to 1.91:1. `crop_for_instagram` makes a cropped copy |
+| New files | 60 an hour for each brand, and none once 80% of the free storage is used |
+| Not confirmed / never used | Deleted after 24 hours / 7 days |
+
+The numbers and their sources are in `supabase/functions/_shared/limits.ts`. The database keeps the same ones in
+`private.limits()` and has the last word; a test fails when they differ.
+
+**How files are kept safe.** Both storage buckets are private. Every link opens one file for a limited time: 2 hours to
+send, 1 hour to look, 6 hours for a platform to fetch. Claude may store a file only under the name the database gave out,
+and a file of another brand looks the same as one that does not exist. `import_media_from_url` opens https addresses only,
+looks up where the name leads and refuses private networks, does so again after each of at most 3 redirects, stops at the
+size limit or after 60 seconds, and sends no cookie or password. One gap stays: a name could change between that look
+and the download, because an Edge Function cannot fix a download to one address.
 
 ## Deployment
 

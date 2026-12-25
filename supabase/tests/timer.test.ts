@@ -28,7 +28,7 @@ describe.skipIf(!local)('real timer and workers', () => {
   const due = (n: number, text = 'Hello') => asOwner(async () => {
     for (let i = 0; i < n; i++) {
       await db.query('select save_post($1::jsonb)', [JSON.stringify({
-        brand_id: brand, base_text: text, media_ids: [], action: 'approve',
+        brand_id: brand, base_text: text, action: 'approve',
         targets: [{ account_id: account, final_text: `${text} ${i}`, scheduled_at: new Date().toISOString() }],
       })])
     }

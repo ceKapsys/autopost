@@ -1,3 +1,4 @@
+import { MEDIA_LIMITS } from '../../supabase/functions/_shared/limits.ts'
 import { cn } from 'cn'
 import { ArrowUp, Check, ImagePlus, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -12,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { type Brand, BrandScope, useBrand } from '../Brand'
 import { LIMITS, MB, NEARLY_FULL } from '../config'
-import { type Media, MEDIA_COLUMNS, uploadMedia } from '../lib/media'
+import { inOrder, isVideo, type Media, type Shown, SHOWN_COLUMNS, uploadMedia } from '../lib/media'
 import { run, supabase } from '../lib/supabase'
 import { formatInZone, toLocal, toUtc } from '../lib/time'
 import { type Account, LOCKED, type Platform, PLATFORM, type Status } from '../lib/types'
@@ -24,6 +25,7 @@ import { Empty, ErrorNote, Field, Loaded, Note, Page, SectionTitle } from '../ui
 type Version = {
   on: boolean
   own: string | null // this account's own text, or null to use the main text
+  files?: Media[] | null // this account's own photos and videos, or null to use the shared ones
   at: string // brand clock, "" when not set
   status?: Status
   error?: string | null
@@ -31,7 +33,10 @@ type Version = {
 type Form = { title: string; text: string; link: string; media: Media[]; versions: Record<string, Version> }
 type Loaded = { brand: Brand; accounts: Account[]; form: Form; slots: Record<string, string[]>; storage: number }
 
-const LIMIT: Record<Platform, number> = { facebook: 63206, instagram: 2200, linkedin: 3000 }
+const LIMIT: Record<Platform, number> = {
+  facebook: MEDIA_LIMITS.facebook_text, instagram: MEDIA_LIMITS.instagram_text, linkedin: MEDIA_LIMITS.linkedin_text,
+}
+const same = (a: Media[], b: Media[]) => JSON.stringify(a.map(m => [m.id, m.alt_text])) === JSON.stringify(b.map(m => [m.id, m.alt_text]))
 const ACCOUNT_COLUMNS = 'id, name, platform, status, is_test'
 
 export function Compose() {
@@ -76,25 +81,29 @@ function New() {
 function Existing({ id }: { id: string }) {
   const load = useLoad(async (): Promise<Loaded> => {
     const post = await run(supabase.from('posts').select(`title, base_text, link_url, brands(id, name, timezone),
-      post_media(position, media(${MEDIA_COLUMNS})), post_targets(account_id, final_text, scheduled_at, status, last_error)`)
+      post_targets(account_id, final_text, scheduled_at, status, last_error, ${SHOWN_COLUMNS})`)
       .eq('id', id).single().overrideTypes<{
         title: string; base_text: string; link_url: string | null; brands: Brand
-        post_media: { position: number; media: Media }[]
-        post_targets: { account_id: string; final_text: string; scheduled_at: string | null; status: Status; last_error: string | null }[]
+        post_targets: {
+          account_id: string; final_text: string; scheduled_at: string | null; status: Status; last_error: string | null; version_media: Shown[]
+        }[]
       }, { merge: false }>())
     const brand = post.brands
     const rest = await loadBrand(brand)
     const targets = new Map(post.post_targets.map(t => [t.account_id, t]))
     const accounts = rest.accounts.filter(a => a.status !== 'disconnected' || targets.has(a.id))
+    // The shared photos are those of the first version that can still change. The others may differ.
+    const live = accounts.flatMap(a => targets.get(a.id) ?? []).filter(t => t.status !== 'cancelled')
+    const media = inOrder((live.find(t => !LOCKED.includes(t.status)) ?? live[0])?.version_media ?? [])
     return {
       brand, ...rest, accounts,
       form: {
-        title: post.title, text: post.base_text, link: post.link_url ?? '',
-        media: post.post_media.sort((a, b) => a.position - b.position).map(m => m.media),
+        title: post.title, text: post.base_text, link: post.link_url ?? '', media,
         versions: Object.fromEntries(accounts.map(a => {
           const t = targets.get(a.id)
+          const files = t && t.status !== 'cancelled' ? inOrder(t.version_media) : media
           return [a.id, t ? {
-            on: t.status !== 'cancelled', own: t.final_text === post.base_text ? null : t.final_text,
+            on: t.status !== 'cancelled', own: t.final_text === post.base_text ? null : t.final_text, files: same(files, media) ? null : files,
             at: t.scheduled_at ? toLocal(t.scheduled_at, brand.timezone) : '', status: t.status, error: t.last_error,
           } : { on: false, own: null, at: '' }]
         })),
@@ -109,18 +118,19 @@ function Editor({ id, data, saved }: { id?: string; data: Loaded; saved?: () => 
   const { brand, accounts } = data
   const [form, setForm] = useState(data.form)
   const [uploading, setUploading] = useState(0)
-  const [uploadErrors, setUploadErrors] = useState<string[]>([])
-  const [crop, setCrop] = useState(true)
   const { busy, error, act } = useAction()
   const navigate = useNavigate()
   const note = useLocation().state?.note as string | undefined
   const [shown, setShown] = useState('')
-  const [over, setOver] = useState(false)
 
   const set = (change: Partial<Form>) => setForm(f => ({ ...f, ...change }))
   const setVersion = (account: string, change: Partial<Version>) =>
     setForm(f => ({ ...f, versions: { ...f.versions, [account]: { ...f.versions[account], ...change } } }))
-  const setMedia = (fn: (m: Media[]) => Media[]) => setForm(f => ({ ...f, media: fn(f.media) }))
+  const setFiles = (account: string, fn: (m: Media[]) => Media[]) => setForm(f => {
+    const v = f.versions[account]
+    return { ...f, versions: { ...f.versions, [account]: { ...v, files: fn(v.files ?? f.media) } } }
+  })
+  const uploads = (n: number) => setUploading(u => u + n)
 
   useEffect(() => {
     if (!id) sessionStorage.setItem(UNSAVED, JSON.stringify({ brand: brand.id, form }))
@@ -134,34 +144,17 @@ function Editor({ id, data, saved }: { id?: string; data: Loaded; saved?: () => 
   const chosen = accounts.filter(a => form.versions[a.id].on)
   const used = data.storage / LIMITS.storage
 
-  async function addFiles(files: File[]) {
-    if (!files.length || uploading) return
-    setUploadErrors([])
-    setUploading(files.length)
-    for (const f of files) {
-      try {
-        const m = await uploadMedia(brand.id, f, crop && accounts.some(a => a.platform === 'instagram'))
-        setMedia(list => [...list, m])
-      } catch (err) { setUploadErrors(list => [...list, message(err)]) }
-      setUploading(n => n - 1)
-    }
-  }
-
   const save = (action: 'draft' | 'submit' | 'approve') => act(async () => {
     if (!chosen.length) throw new Error('Choose at least one account.')
-    const before = new Map(data.form.media.map(m => [m.id, m.alt_text]))
-    for (const m of form.media) {
-      if (m.alt_text !== (before.get(m.id) ?? '')) {
-        await run(supabase.from('media').update({ alt_text: m.alt_text }).eq('id', m.id).select('id').single())
-      }
-    }
     const post = await run(supabase.rpc('save_post', {
       p: {
         id, brand_id: brand.id, title: form.title.trim(), base_text: form.text, link_url: form.link.trim(), action,
-        media_ids: form.media.map(m => m.id),
         targets: chosen.map(a => {
           const v = form.versions[a.id]
-          return { account_id: a.id, final_text: v.own ?? form.text, scheduled_at: v.at ? toUtc(v.at, brand.timezone) : null }
+          return {
+            account_id: a.id, final_text: v.own ?? form.text, scheduled_at: v.at ? toUtc(v.at, brand.timezone) : null,
+            media: (v.files ?? form.media).map(m => ({ media_id: m.id, alt_text: m.alt_text })),
+          }
         }),
       },
     })) as string
@@ -187,42 +180,8 @@ function Editor({ id, data, saved }: { id?: string; data: Loaded; saved?: () => 
 
           <fieldset className="space-y-3">
             <legend className="mb-1.5 font-medium">Photos and video</legend>
-            {form.media.length > 0 && (
-              <ol className="grid gap-3 xl:grid-cols-2">
-                {form.media.map((m, i) => (
-                  <li key={m.id} className="flex gap-3">
-                    <Thumb item={m} className="size-24" />
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      {m.mime_type === 'image/jpeg' ? (
-                        <Input aria-label={`Description of photo ${i + 1}`} placeholder="Describe it for blind readers"
-                          maxLength={1000} value={m.alt_text}
-                          onChange={e => setMedia(list => list.map(x => x.id === m.id ? { ...x, alt_text: e.target.value } : x))} />
-                      ) : <p className="py-2">Video</p>}
-                      <div className="flex gap-1">
-                        {i > 0 && <Button type="button" variant="ghost" size="sm" aria-label={`Move item ${i + 1} earlier`}
-                          onClick={() => setMedia(list => { const n = [...list]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n })}><ArrowUp aria-hidden />Move up</Button>}
-                        <Button type="button" variant="ghost" size="sm" aria-label={`Remove item ${i + 1}`}
-                          onClick={() => setMedia(list => list.filter(x => x.id !== m.id))}><X aria-hidden />Remove</Button>
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            )}
-            <label onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
-              onDrop={e => { e.preventDefault(); setOver(false); void addFiles([...e.dataTransfer.files]) }}
-              className={cn('flex cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-dashed border-input px-4 py-5 transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring hover:bg-muted',
-                over && 'border-primary bg-stamp-soft', uploading > 0 && 'opacity-60')}>
-              <ImagePlus className="size-5 text-primary" aria-hidden />
-              <span className="font-medium">{uploading ? `Uploading ${uploading}…` : 'Add photos or video'}</span>
-              <span className="text-sm text-muted-foreground max-lg:hidden">or drop them here</span>
-              <input type="file" className="sr-only" multiple accept="image/*,video/mp4" disabled={uploading > 0}
-                onChange={e => { const files = [...e.target.files ?? []]; e.target.value = ''; void addFiles(files) }} />
-            </label>
-            {accounts.some(a => a.platform === 'instagram') && (
-              <Tick checked={crop} onChange={setCrop}>Crop new photos to fit Instagram (4:5 to 1.91:1)</Tick>
-            )}
-            {uploadErrors.map(e => <ErrorNote key={e} text={e} />)}
+            <Files items={form.media} change={fn => setForm(f => ({ ...f, media: fn(f.media) }))} brand={brand.id}
+              fit={accounts.some(a => a.platform === 'instagram')} uploads={uploads} />
             <p className={cn('text-sm', used >= NEARLY_FULL ? 'text-stop' : 'text-muted-foreground')}>
               Storage: {Math.round(data.storage / MB)} MB of 1,024 MB used. Files are deleted a day after the post is out.
               {used >= NEARLY_FULL && ' Nearly full: use smaller videos, or wait for published files to be removed.'}
@@ -247,7 +206,7 @@ function Editor({ id, data, saved }: { id?: string; data: Loaded; saved?: () => 
           <div className="sheet divide-y">
             {accounts.map(a => (
               <VersionEditor key={a.id} account={a} version={form.versions[a.id]} form={form} brand={brand}
-                slots={data.slots[a.id]} change={c => setVersion(a.id, c)} />
+                slots={data.slots[a.id]} change={c => setVersion(a.id, c)} changeFiles={fn => setFiles(a.id, fn)} uploads={uploads} />
             ))}
           </div>
         </section>
@@ -269,7 +228,7 @@ function Editor({ id, data, saved }: { id?: string; data: Loaded; saved?: () => 
                 <SelectContent position="popper">{chosen.map(a => <SelectItem key={a.id} value={a.id}>{a.name}, {PLATFORM[a.platform]}</SelectItem>)}</SelectContent>
               </Select>
             )}
-            <Preview account={looking} text={form.versions[looking.id].own ?? form.text} form={form}
+            <Preview account={looking} text={form.versions[looking.id].own ?? form.text} link={form.link} files={form.versions[looking.id].files ?? form.media}
               mark={<Postmark at={at(looking)} zone={brand.timezone} status={form.versions[looking.id].status ?? 'draft'} />} />
           </section>
         )}
@@ -293,8 +252,75 @@ const Tick = ({ checked, onChange, children }: { checked: boolean; onChange: (v:
   </label>
 )
 
-function VersionEditor({ account, version: v, form, brand, slots, change }: {
+type ChangeFiles = (fn: (m: Media[]) => Media[]) => void
+
+/** A list of photos and videos in order, and the place to add more. `fit`: an Instagram account will show them. */
+function Files({ items, change, brand, fit, uploads, of = '' }: {
+  items: Media[]; change: ChangeFiles; brand: string; fit: boolean; uploads: (n: number) => void; of?: string
+}) {
+  const [left, setLeft] = useState(0)
+  const [errors, setErrors] = useState<string[]>([])
+  const [crop, setCrop] = useState(true)
+  const [over, setOver] = useState(false)
+
+  async function add(files: File[]) {
+    if (!files.length || left) return
+    setErrors([])
+    setLeft(files.length)
+    uploads(files.length)
+    for (const f of files) {
+      try {
+        const m = await uploadMedia(brand, f, crop && fit)
+        change(list => [...list, m])
+      } catch (err) { setErrors(list => [...list, message(err)]) }
+      setLeft(n => n - 1)
+      uploads(-1)
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      {items.length > 0 && (
+        <ol className="grid gap-3 xl:grid-cols-2">
+          {items.map((m, i) => (
+            <li key={m.id} className="flex gap-3">
+              <Thumb item={m} className="size-24 shrink-0" />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                {isVideo(m) ? <p className="py-2">Video</p> : (
+                  <Input aria-label={`Description of photo ${i + 1}${of}`} placeholder="Describe it for blind readers"
+                    maxLength={1000} value={m.alt_text}
+                    onChange={e => change(list => list.map(x => x.id === m.id ? { ...x, alt_text: e.target.value } : x))} />
+                )}
+                <div className="flex gap-1">
+                  {i > 0 && <Button type="button" variant="ghost" size="sm" aria-label={`Move item ${i + 1}${of} earlier`}
+                    onClick={() => change(list => { const n = [...list]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n })}><ArrowUp aria-hidden />Move up</Button>}
+                  <Button type="button" variant="ghost" size="sm" aria-label={`Remove item ${i + 1}${of}`}
+                    onClick={() => change(list => list.filter(x => x.id !== m.id))}><X aria-hidden />Remove</Button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      <label onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
+        onDrop={e => { e.preventDefault(); setOver(false); void add([...e.dataTransfer.files]) }}
+        className={cn('flex cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-dashed border-input px-4 transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring hover:bg-muted',
+          of ? 'py-3' : 'py-5', over && 'border-primary bg-stamp-soft', left > 0 && 'opacity-60')}>
+        <ImagePlus className="size-5 text-primary" aria-hidden />
+        <span className="font-medium">{left ? `Uploading ${left}…` : 'Add photos or video'}<span className="sr-only">{of}</span></span>
+        <span className="text-sm text-muted-foreground max-lg:hidden">or drop them here</span>
+        <input type="file" className="sr-only" multiple accept="image/*,video/mp4,video/quicktime" disabled={left > 0}
+          onChange={e => { const files = [...e.target.files ?? []]; e.target.value = ''; void add(files) }} />
+      </label>
+      {fit && <Tick checked={crop} onChange={setCrop}>Crop new photos to fit Instagram (4:5 to 1.91:1)</Tick>}
+      {errors.map(e => <ErrorNote key={e} text={e} />)}
+    </div>
+  )
+}
+
+function VersionEditor({ account, version: v, form, brand, slots, change, changeFiles, uploads }: {
   account: Account; version: Version; form: Form; brand: Brand; slots: string[]; change: (c: Partial<Version>) => void
+  changeFiles: ChangeFiles; uploads: (n: number) => void
 }) {
   const fixed = LOCKED.includes(v.status as Status)
   const limit = LIMIT[account.platform]
@@ -338,16 +364,18 @@ function VersionEditor({ account, version: v, form, brand, slots, change }: {
           {v.own !== null && (
             <Textarea className="min-h-32" aria-label={`Text for ${account.name}`} value={v.own} onChange={e => change({ own: e.target.value })} />
           )}
+          <Tick checked={!!v.files} onChange={on => change({ files: on ? form.media : null })}>Use different photos for this account</Tick>
+          {v.files && <Files items={v.files} change={changeFiles} brand={brand.id} fit={account.platform === 'instagram'} uploads={uploads} of={` for ${account.name}`} />}
         </div>
       )}
     </section>
   )
 }
 
-function Preview({ account, text, form, mark }: { account: Account; text: string; form: Form; mark: React.ReactNode }) {
-  const picture = form.media.length > 0 && (
-    <div tabIndex={form.media.length > 1 ? 0 : undefined} role="group" aria-label="Photos and video" className="flex snap-x gap-1.5 overflow-x-auto">
-      {form.media.map(m => <Thumb key={m.id} item={m} playable className={cn('max-h-96 shrink-0 snap-start', form.media.length > 1 ? 'w-4/5' : 'w-full')} />)}
+function Preview({ account, text, link, files, mark }: { account: Account; text: string; link: string; files: Media[]; mark: React.ReactNode }) {
+  const picture = files.length > 0 && (
+    <div tabIndex={files.length > 1 ? 0 : undefined} role="group" aria-label="Photos and video" className="flex snap-x gap-1.5 overflow-x-auto">
+      {files.map(m => <Thumb key={m.id} item={m} playable className={cn('max-h-96 min-h-24 shrink-0 snap-start', files.length > 1 ? 'w-4/5' : 'w-full')} />)}
     </div>
   )
   const words = text && <p className="leading-relaxed break-words whitespace-pre-line">{text}</p>
@@ -359,8 +387,8 @@ function Preview({ account, text, form, mark }: { account: Account; text: string
       </div>
       <div className="space-y-3 lg:max-h-[calc(100dvh-26rem)] lg:min-h-24 lg:overflow-y-auto">
         {account.platform === 'instagram' ? <>{picture}{words}</> : <>{words}{picture}</>}
-        {account.platform === 'facebook' && form.link && <p className="text-sm break-all text-primary">{form.link}</p>}
-        {!text && !picture && !form.link && <p className="text-muted-foreground">Nothing to show yet</p>}
+        {account.platform === 'facebook' && link && <p className="text-sm break-all text-primary">{link}</p>}
+        {!text && !picture && !link && <p className="text-muted-foreground">Nothing to show yet</p>}
       </div>
     </div>
   )

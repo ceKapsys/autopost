@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { PlatformMark } from '@/components/PlatformMark'
 import { Postmark } from '@/components/Postmark'
-import { type Media, mediaUrl } from './lib/media'
+import { isVideo, type Media, useMediaUrl } from './lib/media'
 import { media, STATUS, type Status, type Target } from './lib/types'
 import { Note } from './ui'
 
@@ -12,11 +12,13 @@ export const StatusBadge = ({ status }: { status: Status }) =>
   <Badge className={cn('px-2.5 py-1 text-[13px] leading-none', STATUS[status].style)}>{STATUS[status].label}</Badge>
 
 export function Thumb({ item, className = 'size-20', playable }: { item: Media; className?: string; playable?: boolean }) {
+  const { url, renew } = useMediaUrl(item.storage_path)
   const box = cn('rounded-lg bg-muted object-cover outline-1 -outline-offset-1 outline-black/10', className)
   if (item.removed_at) return <span className={cn(box, 'grid place-items-center text-center text-xs text-muted-foreground')}>Deleted</span>
-  return item.mime_type === 'video/mp4'
-    ? <video className={box} src={mediaUrl(item.storage_path)} preload="metadata" muted controls={playable} aria-label={item.alt_text || 'Video'} />
-    : <img className={box} src={mediaUrl(item.storage_path)} alt={item.alt_text} loading="lazy" />
+  if (!url) return <span className={cn(box, 'block min-w-14')} role="img" aria-label={item.alt_text || (isVideo(item) ? 'Video' : 'Photo')} />
+  return isVideo(item)
+    ? <video className={box} src={url} onError={renew} preload="metadata" muted controls={playable} aria-label={item.alt_text || 'Video'} />
+    : <img className={box} src={url} onError={renew} alt={item.alt_text} loading="lazy" />
 }
 
 export const isLate = (t: Target) =>

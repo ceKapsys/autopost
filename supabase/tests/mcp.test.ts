@@ -1,5 +1,5 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { BadToken, databaseError, type Rpc, ToolError } from '../functions/_shared/rpc'
@@ -34,19 +34,28 @@ const put = async (who: Actor, bucket: string, path: string, file: Uint8Array, m
   await as(db, who, 'insert into storage.objects (bucket_id, name, metadata) values ($1, $2, $3)', [bucket, path, JSON.stringify({ size: file.length, mimetype })])
   stored.set(`${bucket}/${path}`, file)
 }
+const claudeSees = async (bucket: string, path: string) =>
+  (await as(db, 'claude', 'select 1 from storage.objects where bucket_id = $1 and name = $2', [bucket, path])).length > 0
 const files: Files = {
-  signUpload: async path => `/object/upload/sign/inbox/${path}?token=t`,
-  readInbox: async path => {
-    if (!(await as(db, 'claude', `select 1 from storage.objects where bucket_id = 'inbox' and name = $1`, [path])).length) throw new ToolError('No file has arrived')
-    return stored.get(`inbox/${path}`)!
+  signUpload: async name => `/object/upload/sign/inbox/${name}?token=t`,
+  readInbox: async name => {
+    if (!await claudeSees('inbox', name)) throw new ToolError('No file has arrived')
+    return stored.get(`inbox/${name}`)!
   },
-  storeMedia: (path, file, mime) => put('claude', 'media', path, file, mime),
+  storeMedia: async (path, file, mime) => { if (!stored.has(`media/${path}`)) await put('claude', 'media', path, file, mime) },
+  signPreviews: async paths => {
+    const seen: Record<string, string> = {}
+    for (const p of paths) if (await claudeSees('media', p)) seen[p] = `/object/sign/media/${p}?token=short`
+    return seen
+  },
 }
-/** The websites that exist in these tests. */
+/** The websites that exist in these tests, and where their names lead. */
 const web: Record<string, Uint8Array> = {}
-const fetchWeb = (async (u: URL) => web[u.href] ? new Response(web[u.href] as BodyInit) : new Response('', { status: 404 })) as unknown as typeof fetch
+let visits: string[]
+const fetchWeb = (async (u: URL) => { visits.push(u.href); return web[u.href] ? new Response(web[u.href] as BodyInit) : new Response('', { status: 404 }) }) as unknown as typeof fetch
+const names = async (host: string) => host === 'inside.example.com' ? ['169.254.169.254'] : ['93.184.215.14']
 const serve = (rpc: typeof rpcFor, site = 'https://project.example.test') =>
-  mcpEndpoint(rpc, () => site, (_t, r, s) => makeDesk(r, files, s, async () => codecs, fetchWeb))
+  mcpEndpoint(rpc, () => site, (_t, r, s) => makeDesk(r, files, s, async () => codecs, fetchWeb, names))
 
 /** What the owner does with a form. Without it, the app cannot show forms. */
 type Owner = (form: { message: string }) => { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, string> }
@@ -82,8 +91,8 @@ beforeEach(async () => {
   brand = (await as(db, 'human', `insert into brands (name, voice_notes) values ('নমুনা', 'Be kind. Price: 500 taka.') returning id`))[0].id
   fb = await call('human', 'add_test_account', { p_brand: brand, p_platform: 'facebook' })
   ig = await call('human', 'add_test_account', { p_brand: brand, p_platform: 'instagram' })
-  await db.q(`update private.worker_settings set project_url = 'https://project.example.test'`)
   stored.clear()
+  visits = []
   endpoint = serve(rpcFor)
   client = await connect('claude')
 })
@@ -145,14 +154,15 @@ describe('getting in', () => {
 })
 
 describe('the tools', () => {
-  it.each(['legacy', 'auto'] as const)('are exactly the fifteen agreed, with honest labels (%s protocol)', async mode => {
+  it.each(['legacy', 'auto'] as const)('are exactly the seventeen agreed, with honest labels (%s protocol)', async mode => {
     const c = await connect('claude', mode)
     const { tools } = await c.listTools()
     const label = (t: typeof tools[number]) => t.annotations!.readOnlyHint ? 'read' : t.annotations!.destructiveHint ? 'overwrites' : 'adds'
     expect(Object.fromEntries(tools.map(t => [t.name, label(t)]))).toEqual({
       list_brands: 'read', get_calendar: 'read', list_recent_results: 'read', list_unanswered_comments: 'read', get_status: 'read',
-      create_post_draft: 'adds', draft_reply: 'adds', flag_comment: 'adds', create_upload_link: 'adds', add_media: 'adds', hold_post: 'adds',
-      update_post_draft: 'overwrites', propose_schedule: 'overwrites', remove_media: 'overwrites', approve_post: 'overwrites',
+      create_post_draft: 'adds', draft_reply: 'adds', flag_comment: 'adds', hold_post: 'adds', list_media: 'read',
+      request_media_upload: 'adds', confirm_media_upload: 'adds', import_media_from_url: 'adds', delete_media: 'overwrites',
+      update_post_draft: 'overwrites', propose_schedule: 'overwrites', approve_post: 'overwrites',
     })
     for (const t of tools) expect(t.inputSchema.additionalProperties, t.name).toBe(false)
     for (const name of ['list_unanswered_comments', 'draft_reply']) {
@@ -207,7 +217,7 @@ describe('planning posts', () => {
 
   it('says what Instagram still needs', async () => {
     const { post } = await draft({ versions: [{ account_id: ig, text: 'Hi', time: (await slots(ig))[0] }] })
-    expect(post.versions[0].still_needs).toMatch(/photo or video/)
+    expect(post.versions[0].still_needs).toBe('Instagram needs 1 to 10 photos or a video.')
   })
 
   it('accepts only free slots, and saves nothing if any part is refused', async () => {
@@ -356,125 +366,338 @@ it('writes every change to the audit log as Claude, and returns no token', async
 })
 
 describe('photos and videos', () => {
-  const PHOTO = 'https://shop.example.com/offer.jpg', CLIP = 'https://shop.example.com/clip.mp4'
-  let post: Row
-  beforeEach(async () => {
-    web[PHOTO] ??= await codecs.encode(paint(1600, 1200))
-    web[CLIP] ??= mp4({ seconds: 20 })
-    post = (await draft({ versions: [{ account_id: ig, text: 'Hi', time: (await slots(ig))[0] }] })).post
+  const PHOTO = 'https://shop.example.com/offer.jpg', CLIP = 'https://shop.example.com/clip.mp4', TALL = 'https://shop.example.com/tall.jpg'
+  beforeAll(async () => {
+    web[PHOTO] = await codecs.encode(paint(1600, 1200))
+    web[CLIP] = mp4({ seconds: 20 })
+    web[TALL] = await codecs.encode(paint(600, 1200))
   })
-  const media = () => db.q(`select m.*, pm.position from post_media pm join media m on m.id = pm.media_id where pm.post_id = $1 order by position`, [post.post_id])
-  const upload = async (file: Uint8Array, mime = 'image/jpeg') => {
-    const link = await ok('create_upload_link', { post_id: post.post_id, file_type: mime })
-    // The link was signed for Claude, so the storage service checks Claude's rights.
-    await put('claude', 'inbox', /inbox\/([0-9a-f-]{36})\?/.exec(link.link)![1], file, mime)
-    return link.upload_id as string
+  const request = (file: Uint8Array, over = {}) =>
+    ({ brand_id: brand, filename: 'offer.jpg', mime_type: 'image/jpeg', size_bytes: file.length, idempotency_key: 'photo-0001', ...over })
+  /** Sends a file through the link. It was signed for Claude, so the storage service checks Claude's rights. */
+  const send = (media: string, file: Uint8Array, mime = 'image/jpeg') => put('claude', 'inbox', `${brand}/${media}`, file, mime)
+  const bring = (url = PHOTO, key = `key-${url}`, over = {}) => ok('import_media_from_url', { brand_id: brand, url, idempotency_key: key, ...over })
+  const row = async (id: string) => (await db.q('select * from media where id = $1', [id]))[0]
+  const otherBrand = async () => {
+    const [{ id }] = await as(db, 'human', `insert into brands (name) values ('Other') returning id`)
+    const { media_id } = await ok('import_media_from_url', { brand_id: id, url: PHOTO, idempotency_key: 'other-photo-1' })
+    return { id, media_id }
   }
+  const at = async (account: string) => (await slots(account))[0]
 
-  it('are added from a web address, and the post still waits', async () => {
-    expect(post.versions[0].still_needs).toMatch(/photo or video/)
-    const r = await ok('add_media', { post_id: post.post_id, url: PHOTO, description: 'A red box' })
-    expect(r).toMatchObject({ already_added: false, post: { photos_and_videos: [{ kind: 'photo', description: 'A red box', width: 1440, height: 1080, deleted: false }],
-      versions: [{ status: 'pending_approval', still_needs: null }] } })
-    const [m] = await media()
-    expect(r.post.photos_and_videos[0].link).toBe(`https://project.example.test/storage/v1/object/public/media/${m.storage_path}`)
-    // A real Postgres hands out a bigint as text.
-    expect({ ...m, size_bytes: Number(m.size_bytes) }).toMatchObject({ mime_type: 'image/jpeg', delete_after: null, size_bytes: stored.get(`media/${m.storage_path}`)!.length })
-    expect(await codecs.decode('jpeg', stored.get(`media/${m.storage_path}`)!)).toMatchObject({ width: 1440, height: 1080 })
-    expect((await db.q(`select actor_kind from audit_log where object_type = 'media' and object_id = $1`, [m.id]))[0].actor_kind).toBe('claude')
+  describe('sent by Claude', () => {
+    it('go in through a link, are checked, and become ready', async () => {
+      const link = await ok('request_media_upload', request(web[PHOTO]))
+      expect(link).toMatchObject({ status: 'pending', already_existed: false, method: 'PUT', headers: { 'content-type': 'image/jpeg' } })
+      expect(link.upload_url).toBe(`https://project.example.test/storage/v1/object/upload/sign/inbox/${brand}/${link.media_id}?token=t`)
+      expect(link.command).toBe(`curl --fail-with-body -T 'FILE' -H 'content-type: image/jpeg' '${link.upload_url}'`)
+      expect(Date.parse(link.expires_at) - Date.now()).toBeGreaterThan(7100e3)
+      expect(await refused('confirm_media_upload', { media_id: link.media_id })).toMatch(/No file has arrived/)
+      await send(link.media_id, web[PHOTO])
+      const done = await ok('confirm_media_upload', { media_id: link.media_id })
+      const path = `${brand}/${link.media_id}.jpg`
+      expect(done).toMatchObject({ media_id: link.media_id, status: 'ready', kind: 'photo', mime_type: 'image/jpeg', filename: 'offer.jpg', width: 1440, height: 1080, source: 'upload',
+        preview_url: `https://project.example.test/storage/v1/object/sign/media/${path}?token=short` })
+      const m = await row(link.media_id)
+      // A real Postgres hands out a bigint as text.
+      expect({ ...m, size_bytes: Number(m.size_bytes) }).toMatchObject({ storage_path: path, created_by: 'claude', size_bytes: stored.get(`media/${path}`)!.length, sha256: createHash('sha256').update(web[PHOTO]).digest('hex') })
+      expect(await codecs.decode('jpeg', stored.get(`media/${path}`)!)).toMatchObject({ width: 1440, height: 1080 })
+      expect(await ok('confirm_media_upload', { media_id: link.media_id })).toMatchObject({ status: 'ready' }) // again, without harm
+      expect(JSON.stringify([link, done])).not.toMatch(/preview_path|storage_path|inbox_path/)
+    })
+
+    it('are judged by what they are, not by what was said', async () => {
+      const { media_id } = await ok('request_media_upload', request(web[CLIP], { filename: 'photo.jpg' }))
+      await send(media_id, web[CLIP])
+      expect(await ok('confirm_media_upload', { media_id })).toMatchObject({ status: 'ready', kind: 'video', mime_type: 'video/mp4', duration_ms: 20_000, width: 1280, height: 720 })
+      expect((await row(media_id)).storage_path).toBe(`${brand}/${media_id}.mp4`)
+    })
+
+    it.each([
+      ['another size', {}, () => web[PHOTO].slice(0, 500), /has 500 bytes, but size_bytes said \d+/],
+      ['another content', { sha256: 'a'.repeat(64) }, () => web[PHOTO], /sha256 is different/],
+      ['no picture at all', { size_bytes: 12 }, () => new TextEncoder().encode('hello there!'), /Only JPEG/],
+    ])('are refused with a reason: %s', async (_n, over, file, why) => {
+      const { media_id } = await ok('request_media_upload', request(web[PHOTO], over))
+      await send(media_id, file())
+      const r = await ok('confirm_media_upload', { media_id })
+      expect(r).toMatchObject({ status: 'rejected', rejection_reason: expect.stringMatching(why), next: expect.stringMatching(/new idempotency_key/) })
+      expect(await ok('confirm_media_upload', { media_id })).toMatchObject({ status: 'rejected' })
+      expect([...stored.keys()].filter(k => k.startsWith('media/'))).toEqual([])
+      // The worker deletes what was sent, on its next round.
+      expect(await call('service', 'list_inbox_leftovers')).toEqual([`${brand}/${media_id}`])
+    })
+
+    it('do not wait for ever', async () => {
+      const { media_id } = await ok('request_media_upload', request(web[PHOTO]))
+      await db.q(`update media set created_at = now() - interval '25 hours' where id = $1`, [media_id])
+      expect(await refused('confirm_media_upload', { media_id })).toMatch(/too old/)
+      expect(await refused('request_media_upload', request(web[PHOTO]))).toMatch(/Use a new one/)
+      await expect(send(media_id, web[PHOTO])).rejects.toThrow(/row-level security/)
+    })
+
+    it('are refused before anything is sent, when the type or size cannot be right', async () => {
+      expect(await refused('request_media_upload', request(web[PHOTO], { size_bytes: 16 * 1024 * 1024 }))).toMatch(/Photos can be 15 MB at most/)
+      for (const over of [{ size_bytes: 51 * 1024 * 1024, mime_type: 'video/mp4' }, { mime_type: 'image/heic' }, { mime_type: 'text/html' }, { size_bytes: 0 }, { sha256: 'x' }, { idempotency_key: 'short' }]) {
+        await refused('request_media_upload', request(web[PHOTO], over))
+      }
+      expect(await refused('request_media_upload', request(web[PHOTO], { brand_id: randomUUID() }))).toMatch(/Brand not found/)
+      expect(await db.q('select 1 from media where brand_id = $1', [brand])).toEqual([])
+    })
+
+    it('get one place, however often the call is repeated', async () => {
+      const a = await ok('request_media_upload', request(web[PHOTO])), b = await ok('request_media_upload', request(web[PHOTO]))
+      expect(b).toMatchObject({ media_id: a.media_id, already_existed: true, upload_url: a.upload_url })
+      expect(await refused('request_media_upload', request(web[CLIP]))).toMatch(/used for another file/)
+      expect(await refused('import_media_from_url', { brand_id: brand, url: PHOTO, idempotency_key: 'photo-0001' })).toMatch(/used for another file/)
+      await send(a.media_id, web[PHOTO]); await ok('confirm_media_upload', { media_id: a.media_id })
+      const c = await ok('request_media_upload', request(web[PHOTO]))
+      expect(c).toMatchObject({ media_id: a.media_id, status: 'ready', already_existed: true })
+      expect(c.upload_url).toBeUndefined()
+      const sha256 = createHash('sha256').update(web[PHOTO]).digest('hex')
+      expect(await ok('request_media_upload', request(web[PHOTO], { idempotency_key: 'photo-0002', sha256 }))).toMatchObject({ media_id: a.media_id, status: 'ready' })
+      // The cropped copy is another file.
+      expect((await ok('request_media_upload', request(web[PHOTO], { idempotency_key: 'photo-0003', sha256, crop_for_instagram: true }))).media_id).not.toBe(a.media_id)
+    })
   })
 
-  it('are added from a file that Claude sent through a link', async () => {
-    const link = await ok('create_upload_link', { post_id: post.post_id, file_type: 'video/mp4' })
-    expect(link.command).toMatch(/^curl .*-T 'FILE' -H 'content-type: video\/mp4' 'https:\/\/project\.example\.test\/storage\/v1\/object\/upload\/sign\/inbox\/[0-9a-f-]{36}\?token=t'$/)
-    expect(await refused('add_media', { post_id: post.post_id, upload_id: link.upload_id })).toMatch(/No file has arrived/)
-    const id = await upload(web[CLIP], 'video/mp4')
-    expect((await ok('add_media', { post_id: post.post_id, upload_id: id })).post.photos_and_videos).toMatchObject([{ kind: 'video', width: 1280, height: 720 }])
+  describe('from a web address', () => {
+    it('are ready in one step, once for each key', async () => {
+      const a = await bring(CLIP)
+      expect(a).toMatchObject({ status: 'ready', kind: 'video', source: 'url', source_url: CLIP, duration_ms: 20_000 })
+      expect(await bring(CLIP)).toMatchObject({ media_id: a.media_id, already_existed: true })
+      expect(visits).toEqual([CLIP])
+      expect(await refused('import_media_from_url', { brand_id: brand, url: PHOTO, idempotency_key: `key-${CLIP}` })).toMatch(/used for another file/)
+    })
+
+    it('are cropped when asked', async () => {
+      expect(await bring(TALL)).toMatchObject({ width: 600, height: 1200, cropped_for_instagram: false })
+      expect(await bring(TALL, 'tall-cropped', { crop_for_instagram: true })).toMatchObject({ width: 600, height: 750, cropped_for_instagram: true })
+    })
+
+    it('are refused when the address is not a public website, and leave nothing', async () => {
+      for (const [url, why] of [['http://shop.example.com/offer.jpg', /./], ['https://localhost/a.jpg', /public website/], ['https://127.0.0.1/a.jpg', /public website/],
+        ['https://169.254.169.254/latest/meta-data', /public website/], ['https://192.168.0.1/a.jpg', /public website/], ['https://www.instagram.com/p/x/', /social network/]] as const) {
+        expect(await refused('import_media_from_url', { brand_id: brand, url, idempotency_key: 'bad-address' }), url).toMatch(why)
+      }
+      expect(await db.q('select 1 from media where brand_id = $1', [brand])).toEqual([])
+      expect(await bring('https://inside.example.com/a.jpg')).toMatchObject({ status: 'rejected', rejection_reason: 'The address must be a public website.' })
+      expect(visits).toEqual([])
+    })
+
+    it('can be tried again with the same key when the website failed, but not when the file is wrong', async () => {
+      const LATE = 'https://shop.example.com/late.jpg', PAGE = 'https://shop.example.com/page'
+      expect(await refused('import_media_from_url', { brand_id: brand, url: LATE, idempotency_key: 'late-photo' })).toMatch(/answered 404/)
+      web[LATE] = web[PHOTO]
+      expect(await bring(LATE, 'late-photo')).toMatchObject({ status: 'ready' })
+      delete web[LATE]
+      web[PAGE] = new TextEncoder().encode('hello, this is no picture')
+      const bad = await bring(PAGE)
+      expect(bad).toMatchObject({ status: 'rejected', rejection_reason: expect.stringMatching(/Only JPEG/) })
+      expect(await bring(PAGE)).toMatchObject({ media_id: bad.media_id, status: 'rejected' })
+    })
   })
 
-  it('are added once when a call is repeated, and in the order they came', async () => {
-    const id = await upload(web[PHOTO])
-    for (const from of [{ url: PHOTO }, { upload_id: id }, { url: PHOTO }, { upload_id: id }]) await ok('add_media', { post_id: post.post_id, ...from })
-    expect(await media()).toMatchObject([{ position: 0 }, { position: 1 }])
-    expect(await ok('add_media', { post_id: post.post_id, url: PHOTO })).toMatchObject({ already_added: true })
+  describe('on a post', () => {
+    const make = async (versions: Row[], over = {}) => (await draft({ versions, ...over })).post as Row
+    const edit = (post: Row, versions: Row[]) => ok('update_post_draft', { post_id: post.post_id, revision: post.revision, versions })
+    const shown = (post: Row, account = ig) => post.versions.find((v: Row) => v.account_id === account).media
+
+    it('go to each version in order, one file to several, with a link to look at', async () => {
+      const photo = (await bring()).media_id, clip = (await bring(CLIP)).media_id
+      const post = await make([
+        { account_id: ig, text: 'Hi', time: await at(ig), media: [{ media_id: clip }, { media_id: photo, alt_text: 'A red box' }] },
+        { account_id: fb, text: 'Hi', time: await at(fb), media: [{ media_id: photo }] }])
+      expect(post.photos_and_videos).toBe(2)
+      expect(shown(post)).toEqual([
+        { position: 1, media_id: clip, kind: 'video', mime_type: 'video/mp4', width: 1280, height: 720, duration_ms: 20_000, alt_text: '', deleted: false, preview_url: expect.stringContaining(`${clip}.mp4?token=short`) },
+        { position: 2, media_id: photo, kind: 'photo', mime_type: 'image/jpeg', width: 1440, height: 1080, duration_ms: null, alt_text: 'A red box', deleted: false, preview_url: expect.stringContaining(`${photo}.jpg?token=short`) }])
+      expect(shown(post, fb)).toMatchObject([{ media_id: photo, alt_text: 'A red box' }]) // the first description stays with the file
+      expect(post.versions.map((v: Row) => [v.status, v.still_needs])).toEqual([['pending_approval', null], ['pending_approval', null]])
+      const [read] = (await ok('get_calendar', { post_id: post.post_id })).posts
+      expect(read.versions).toEqual(post.versions)
+      expect(JSON.stringify(read)).not.toMatch(/preview_path|storage_path/)
+      expect((await row(photo)).delete_after).toBeNull()
+    })
+
+    it('can be replaced, moved, taken off one by one, or all removed, and left alone', async () => {
+      const a = (await bring()).media_id, b = (await bring(CLIP)).media_id
+      let post = await make([{ account_id: ig, text: 'Hi', time: await at(ig), media: [{ media_id: a, alt_text: 'A red box' }, { media_id: b }] }])
+      const change = async (v: Row) => { post = (await edit(post, [{ account_id: ig, ...v }])).post; return shown(post).map((m: Row) => m.media_id) }
+      expect(await change({ media: [{ media_id: b }, { media_id: a }] })).toEqual([b, a])
+      expect(shown(post)[1].alt_text).toBe('A red box')
+      const { revision } = post
+      expect(await change({ media: [{ media_id: b }, { media_id: a }] })).toEqual([b, a])
+      expect(post.revision).toBe(revision) // the same list is no change
+      expect(await change({ text: 'Only the text' })).toEqual([b, a])
+      expect(await change({ media: [{ media_id: a }] })).toEqual([a])
+      expect(post.versions[0].text).toBe('Only the text')
+      expect(await change({ media: [] })).toEqual([])
+      expect(post.versions[0].still_needs).toBe('Instagram needs 1 to 10 photos or a video.')
+    })
+
+    it('take the approval away when they change, and refuse an old revision', async () => {
+      const a = (await bring()).media_id, b = (await bring(CLIP)).media_id
+      const post = await make([{ account_id: ig, text: 'Hi', time: await at(ig), media: [{ media_id: a }] }])
+      await approve(post.versions[0].version_id)
+      const [now] = (await ok('get_calendar', { post_id: post.post_id })).posts
+      const r = await edit(now, [{ account_id: ig, media: [{ media_id: b }] }])
+      expect(r).toMatchObject({ approval_removed: true, post: { versions: [{ status: 'pending_approval' }] } })
+      expect((await targets())[0]).toMatchObject({ approved_by: null, approved_at: null })
+      expect(await refused('update_post_draft', { post_id: post.post_id, revision: now.revision, versions: [{ account_id: ig, media: [] }] })).toMatch(/changed since/)
+      const log = await db.q(`select actor_kind, action from audit_log where object_type = 'version_media' and object_id = $1 order by id`, [post.versions[0].version_id])
+      expect(log).toEqual(['insert', 'delete', 'insert'].map(action => ({ actor_kind: 'claude', action })))
+    })
+
+    it('must be ready, of the same brand, and at most ten, each once. Otherwise nothing is saved', async () => {
+      const a = (await bring()).media_id, other = await otherBrand()
+      const { media_id: pending } = await ok('request_media_upload', request(web[PHOTO]))
+      const { media_id: rejected } = await bring('https://inside.example.com/a.jpg')
+      const attempt = (media: Row[]) => refused('create_post_draft', { brand_id: brand, idempotency_key: 'media-check-1', title: 'T', base_text: 'B', versions: [{ account_id: ig, text: 'B', media }] })
+      expect(await attempt([{ media_id: a }, { media_id: pending }])).toBe('Instagram version (Test Instagram): photo 2 is still being processed. Send it and call confirm_media_upload first.')
+      expect(await attempt([{ media_id: rejected }])).toMatch(/file 1 was refused. The address must be a public website/)
+      const missing = await attempt([{ media_id: randomUUID() }])
+      expect(await attempt([{ media_id: other.media_id }])).toBe(missing) // another brand's file looks the same as none
+      expect(missing).toMatch(/file 1 was not found/)
+      expect(await attempt([{ media_id: a }, { media_id: a }])).toMatch(/only once/)
+      await attempt(Array.from({ length: 11 }, () => ({ media_id: randomUUID() })))
+      expect(await db.q('select 1 from posts where brand_id = $1', [brand])).toEqual([])
+    })
+
+    it('are saved when they do not fit the platform, with the reason, and cannot be approved', async () => {
+      const tall = (await bring(TALL)).media_id
+      const post = await make([{ account_id: ig, text: 'Hi', time: await at(ig), media: [{ media_id: tall }] },
+        { account_id: fb, text: 'Hi', time: await at(fb), media: [{ media_id: tall }] }], { link_url: 'https://shop.example.com/' })
+      expect(post.versions.find((v: Row) => v.account_id === ig).still_needs).toBe('Photo 1 is 600 × 1200, too tall for Instagram, which takes 4:5 to 1.91:1. Use a cropped copy.')
+      expect(post.versions.find((v: Row) => v.account_id === fb).still_needs).toBe(`Facebook can't have a link and photos together. Remove one of them.`)
+      for (const v of post.versions) await expect(approve(v.version_id), v.account).rejects.toThrow(/^(Instagram|Facebook) version \(/)
+    })
+
+    it('cannot change once the post is going out', async () => {
+      const a = (await bring()).media_id
+      const post = await make([{ account_id: ig, text: 'Hi', time: await at(ig), media: [{ media_id: a }] }])
+      await approve(post.versions[0].version_id)
+      await as(db, 'service', `update post_targets set status = 'publishing' where id = $1`, [post.versions[0].version_id])
+      const [now] = (await ok('get_calendar', { post_id: post.post_id })).posts
+      expect(await refused('update_post_draft', { post_id: post.post_id, revision: now.revision, versions: [{ account_id: ig, media: [] }] })).toMatch(/no longer be edited/)
+    })
+
+    it('can only be looked at for as long as the file is there, and a storage problem hides no post', async () => {
+      const a = (await bring()).media_id
+      const post = await make([{ account_id: ig, text: 'Hi', media: [{ media_id: a }] }])
+      const works = files.signPreviews
+      files.signPreviews = async () => { throw new Error('down') }
+      expect(shown((await ok('get_calendar', { post_id: post.post_id })).posts[0])).toMatchObject([{ media_id: a, preview_url: null }])
+      files.signPreviews = works
+      await db.q('update media set removed_at = now() where id = $1', [a])
+      const [now] = (await ok('get_calendar', { post_id: post.post_id })).posts
+      expect(shown(now)).toMatchObject([{ deleted: true, preview_url: null }])
+      expect(now.versions[0].still_needs).toBe('Photo 1 was deleted. Add it again. Choose a time.')
+    })
   })
 
-  it('can be removed, cropped and added again', async () => {
-    web['https://shop.example.com/tall.jpg'] = await codecs.encode(paint(600, 1200))
-    const tall = { post_id: post.post_id, url: 'https://shop.example.com/tall.jpg' }
-    const first = await ok('add_media', tall)
-    expect(first.post.versions[0].still_needs).toMatch(/too tall/)
-    expect(await ok('remove_media', { post_id: post.post_id, media_id: first.media_id })).toMatchObject({ removed: true, post: { photos_and_videos: [] } })
-    expect((await ok('add_media', { ...tall, crop_for_instagram: true })).post).toMatchObject({ photos_and_videos: [{ width: 600, height: 750 }], versions: [{ still_needs: null }] })
-  })
+  describe('in the library', () => {
+    it('are listed page by page, with the posts that use them, for one brand', async () => {
+      const a = (await bring()).media_id, b = (await bring(CLIP)).media_id, other = await otherBrand()
+      await ok('request_media_upload', request(web[PHOTO]))
+      const { post } = await draft({ versions: [{ account_id: ig, text: 'Hi', time: await at(ig), media: [{ media_id: a }] }] })
+      const seen: Row[] = []
+      let cursor: string | null = null
+      do {
+        const page: Row = await ok('list_media', { brand_id: brand, limit: 1, ...(cursor ? { cursor } : {}) })
+        expect(page.media).toHaveLength(1)
+        seen.push(...page.media); cursor = page.next_cursor
+      } while (cursor)
+      expect(new Set(seen.map(m => m.media_id)).size).toBe(3)
+      expect(seen.find(m => m.media_id === a)).toMatchObject({ status: 'ready', used_by: [{ post_id: post.post_id, account: 'Test Instagram', status: 'pending_approval' }], preview_url: expect.any(String) })
+      expect(seen.find(m => m.media_id === b)).toMatchObject({ used_by: [] })
+      const waiting = (await ok('list_media', { brand_id: brand, status: 'pending' })).media
+      expect(waiting).toMatchObject([{ status: 'pending', filename: 'offer.jpg' }])
+      expect(waiting[0].preview_url).toBeUndefined()
+      expect((await ok('list_media', { brand_id: other.id })).media).toHaveLength(1)
+      expect(await refused('list_media', { brand_id: randomUUID() })).toMatch(/Brand not found/)
+      await refused('list_media', { brand_id: brand, cursor: `x' or true` })
+    })
 
-  it('never touch a post that the owner approved, or that is out', async () => {
-    await ok('add_media', { post_id: post.post_id, url: PHOTO })
-    const [t] = await targets(), [m] = await media()
-    await approve(t.id)
-    expect(await refused('add_media', { post_id: post.post_id, url: CLIP })).toMatch(/approved this post as it is/)
-    expect(await refused('remove_media', { post_id: post.post_id, media_id: m.id })).toMatch(/approved this post as it is/)
-    expect(await refused('create_upload_link', { post_id: post.post_id, file_type: 'image/png' })).toMatch(/approved/)
-    expect((await targets())[0]).toMatchObject({ status: 'approved', revision: t.revision })
-    await as(db, 'service', `update post_targets set status = 'publishing' where id = $1`, [t.id])
-    expect(await refused('add_media', { post_id: post.post_id, url: CLIP })).toMatch(/no longer be edited/)
-  })
+    it('can be deleted, unless a planned or published post uses them', async () => {
+      const a = (await bring()).media_id, b = (await bring(CLIP)).media_id
+      const { post } = await draft({ title: 'Eid offer', versions: [{ account_id: ig, text: 'Hi', time: await at(ig), media: [{ media_id: a }, { media_id: b }] }] })
+      const no = await refused('delete_media', { media_id: a })
+      expect(no).toMatch(/^This file was not deleted, because a scheduled or published post uses it: "Eid offer" on Test Instagram \(pending approval, /)
+      expect(no).toContain(post.post_id)
+      const [t] = await targets()
+      for (const status of ['approved', 'publishing', 'published', 'needs_check', 'failed']) {
+        await db.q('alter table post_targets disable trigger user')
+        await db.q(`update post_targets set status = $2::text::target_status, approved_by = $3, approved_at = now(),
+          scheduled_at = case when $2 <> 'failed' then scheduled_at end where id = $1`, [t.id, status, OWNER])
+        await db.q('alter table post_targets enable trigger user')
+        expect(await refused('delete_media', { media_id: a }), status).toMatch(/was not deleted/)
+      }
+      await db.q('alter table post_targets disable trigger user')
+      await db.q(`update post_targets set status = 'pending_approval', approved_by = null, approved_at = null where id = $1`, [t.id])
+      await db.q('alter table post_targets enable trigger user')
+      expect(await ok('delete_media', { media_id: a })).toEqual({ media_id: a, deleted: true })
+      const [now] = (await ok('get_calendar', { post_id: post.post_id })).posts
+      expect(now.versions[0].media).toMatchObject([{ position: 1, media_id: b }])
+      expect(await refused('delete_media', { media_id: a })).toMatch(/not found/)
+      expect(await ok('confirm_media_upload', { media_id: a })).toMatchObject({ status: 'deleted', next: expect.stringMatching(/was deleted/) })
+      expect(await as(db, 'service', 'select * from claim_expired_media() p')).toEqual([{ p: `${brand}/${a}.jpg` }])
+      expect((await ok('list_media', { brand_id: brand })).media.map((m: Row) => m.media_id)).toEqual([b])
+    })
 
-  it('are refused when the owner approves while the file is on its way', async () => {
-    const id = await upload(web[PHOTO])
-    const [t] = await targets()
-    await as(db, 'human', `update post_targets set final_text = 'x' where id = $1`, [t.id])
-    const start = await call('claude', 'mcp_start_media', { p_post: post.post_id, p_upload: id })
-    await files.storeMedia(`${start.media_path}.jpg`, web[PHOTO], 'image/jpeg')
-    await db.q('alter table post_targets disable trigger guard')
-    await db.q(`update post_targets set status = 'approved', approved_by = $2, approved_at = now() where id = $1`, [t.id, OWNER])
-    await db.q('alter table post_targets enable trigger guard')
-    await expect(call('claude', 'mcp_finish_media', { p_upload: id, p_video: false, p_alt_text: '', p_width: 10, p_height: 10 })).rejects.toThrow(/approved this post/)
-    expect(await media()).toEqual([])
-  })
-
-  it('explain what is wrong with a file or address, and add nothing', async () => {
-    web['https://shop.example.com/page'] = new TextEncoder().encode('hello, this is no picture')
-    for (const [args, why] of [
-      [{ url: 'https://shop.example.com/missing.jpg' }, /answered 404/], [{ url: 'https://shop.example.com/page' }, /Only JPEG/],
-      [{ url: 'https://192.168.0.1/a.jpg' }, /public website/], [{ url: 'http://shop.example.com/offer.jpg' }, /./],
-      [{ url: 'https://www.instagram.com/p/x/' }, /social network/], [{}, /upload_id or a url/], [{ url: PHOTO, upload_id: randomUUID() }, /not both/],
-      [{ upload_id: randomUUID() }, /does not belong/],
-    ] as const) expect(await refused('add_media', { post_id: post.post_id, ...args })).toMatch(why)
-    expect(await refused('add_media', { post_id: randomUUID(), url: PHOTO })).toMatch(/not found/i)
-    expect(await media()).toEqual([])
-  })
-
-  it('stop at 10 for a post, and when the free storage is nearly full', async () => {
-    await db.q(`insert into storage.objects (bucket_id, name, metadata) values ('media', 'x', '{"size": 900000000}')`)
-    expect(await refused('add_media', { post_id: post.post_id, url: PHOTO })).toMatch(/nearly full/)
-    await db.q(`update storage.objects set metadata = '{"size": 1}' where name = 'x'`)
-    for (let i = 0; i < 10; i++) {
-      web[`https://shop.example.com/${i}.png`] = web[PHOTO]
-      await ok('add_media', { post_id: post.post_id, url: `https://shop.example.com/${i}.png` })
-    }
-    expect(await refused('add_media', { post_id: post.post_id, url: PHOTO })).toMatch(/10 photos/)
+    it('stop when storage is nearly full, and after 60 in an hour', async () => {
+      await db.q(`insert into storage.objects (bucket_id, name, metadata) values ('media', 'x', '{"size": 900000000}')`)
+      expect(await refused('request_media_upload', request(web[PHOTO]))).toMatch(/nearly full/)
+      expect(await refused('import_media_from_url', { brand_id: brand, url: PHOTO, idempotency_key: 'full-0001' })).toMatch(/nearly full/)
+      await db.q(`update storage.objects set metadata = '{"size": 1}' where name = 'x'`)
+      // Files that were announced count too.
+      await ok('request_media_upload', request(web[PHOTO]))
+      await db.q('update media set size_bytes = 52428800')
+      await db.q(`insert into media (brand_id, status, source, mime_type, size_bytes) select $1, 'pending', 'upload', 'video/mp4', 52428800 from generate_series(1, 16)`, [brand])
+      expect(await refused('request_media_upload', request(web[PHOTO], { idempotency_key: 'photo-0002' }))).toMatch(/nearly full/)
+      await db.q(`update media set size_bytes = 1000, created_at = now() - interval '2 hours'`)
+      await db.q(`insert into media (brand_id, status, source, mime_type, size_bytes) select $1, 'pending', 'upload', 'image/jpeg', 1000 from generate_series(1, 60)`, [brand])
+      expect(await refused('request_media_upload', request(web[PHOTO], { idempotency_key: 'photo-0002' }))).toMatch(/already got 60 files in the last hour/)
+      expect(await refused('import_media_from_url', { brand_id: brand, url: PHOTO, idempotency_key: 'photo-0003' })).toMatch(/already got 60 files/)
+      expect((await otherBrand()).media_id).toBeTruthy()
+    })
   })
 
   it('can be stored only in the places that were given out', async () => {
-    const id = await upload(web[PHOTO])
-    const start = await call('claude', 'mcp_start_media', { p_post: post.post_id, p_upload: id })
+    const { media_id } = await ok('request_media_upload', request(web[PHOTO]))
+    const name = `${brand}/${media_id}`
+    await send(media_id, web[PHOTO])
     const can = (who: Actor, bucket: string, path: string) => put(who, bucket, path, web[PHOTO], 'image/jpeg').then(() => true, () => false)
-    for (const [bucket, path] of [['media', `${randomUUID()}/${randomUUID()}.jpg`], ['media', `${start.media_path}.html`], ['media', start.media_path],
-      ['inbox', randomUUID()], ['other', start.inbox_path], ['media', start.inbox_path]]) expect(await can('claude', bucket, path), path).toBe(false)
-    for (const who of ['stranger', 'anon'] as const) expect(await can(who, 'media', `${start.media_path}.jpg`), who).toBe(false)
+    for (const [bucket, path] of [['media', `${brand}/${randomUUID()}.jpg`], ['media', `${name}.html`], ['media', name], ['media', `${randomUUID()}/${media_id}.jpg`],
+      ['inbox', randomUUID()], ['inbox', `${brand}/${randomUUID()}`], ['inbox', `${name}.jpg`], ['other', name]]) expect(await can('claude', bucket, path), path).toBe(false)
+    for (const who of ['stranger', 'anon'] as const) for (const [bucket, path] of [['inbox', name], ['media', `${name}.jpg`]]) expect(await can(who, bucket, path), who).toBe(false)
     const all = `select bucket_id, name from storage.objects`
-    expect(await as(db, 'claude', all)).toEqual([{ bucket_id: 'inbox', name: start.inbox_path }])
+    await db.q(`insert into storage.objects (bucket_id, name) values ('media', $1)`, [`${brand}/${randomUUID()}.jpg`]) // no file that Claude was told about
+    expect(await as(db, 'claude', all)).toEqual([{ bucket_id: 'inbox', name }])
     expect(await as(db, 'human', `${all} where bucket_id = 'inbox'`)).toEqual([])
     // Supabase refuses every direct delete unless this is on, as it is for its own Storage API. Then only our rule is left.
     await db.q(`select set_config('storage.allow_delete_query', 'true', true)`)
     expect(await as(db, 'claude', `delete from storage.objects returning 1`)).toEqual([])
     expect(await as(db, 'claude', `update storage.objects set name = 'x' returning 1`)).toEqual([])
-    await db.q(`update private.uploads set created_at = now() - interval '4 hours'`)
-    expect(await can('claude', 'media', `${start.media_path}.jpg`)).toBe(false)
-    await db.q(`update private.uploads set created_at = now()`)
+    await ok('confirm_media_upload', { media_id })
+    expect([await can('claude', 'inbox', name), await can('claude', 'media', `${name}.mov`)]).toEqual([false, false])
+    const next = (await ok('request_media_upload', request(web[PHOTO], { idempotency_key: 'photo-0002' }))).media_id
     await db.q('delete from auth.sessions where id = $1', [CLAUDE_SESSION])
-    expect(await can('claude', 'media', `${start.media_path}.jpg`)).toBe(false)
+    expect(await can('claude', 'inbox', `${brand}/${next}`)).toBe(false)
+    expect(await as(db, 'claude', all)).toEqual([])
+  })
+
+  it('are ready only when the storage holds exactly what was checked', async () => {
+    const { media_id } = await ok('request_media_upload', request(web[PHOTO]))
+    const finish = (over = {}) => call('claude', 'mcp_finish_media', { p_media: media_id, p_mime: 'image/jpeg', p_size: 700, p_sha256: 'a'.repeat(64), p_width: 10, p_height: 10, p_duration_ms: null, ...over })
+    await db.q('savepoint a')
+    await expect(finish()).rejects.toThrow(/could not be stored/)
+    await db.q('rollback to savepoint a')
+    await put('claude', 'media', `${brand}/${media_id}.jpg`, web[PHOTO].slice(0, 700), 'image/jpeg')
+    await db.q('savepoint a')
+    await expect(finish({ p_size: 701 })).rejects.toThrow(/could not be stored/)
+    await db.q('rollback to savepoint a')
+    expect(await finish()).toMatchObject({ status: 'ready' })
   })
 })
 
@@ -522,6 +745,20 @@ describe('approving and holding from a chat', () => {
     expect(await logged(`actor_kind = 'claude' and details -> 'status' ->> 'to' = 'approved'`)).toHaveLength(1)
   })
 
+  it('shows the photos of each version, or approves nothing when they cannot be shown', async () => {
+    await turnOn()
+    web['https://shop.example.com/box.jpg'] = await codecs.encode(paint(1000, 1000))
+    const { media_id } = await ok('import_media_from_url', { brand_id: brand, url: 'https://shop.example.com/box.jpg', idempotency_key: 'approval-photo' })
+    await ok('update_post_draft', { post_id: post.post_id, revision: post.revision, versions: [{ account_id: ig, media: [{ media_id, alt_text: 'A red box' }] }] })
+    const works = files.signPreviews
+    files.signPreviews = async () => ({})
+    expect((await askWith(YES)).text).toMatch(/could not be shown right now/)
+    files.signPreviews = works
+    expect(asked).toEqual([])
+    expect(JSON.parse((await askWith(YES)).text)).toMatchObject({ approved: 2 })
+    expect(asked[0]).toMatch(/হ্যালো Facebook\n\nNo photos or videos\.\n\nInstagram: Test Instagram\n.*\n\nHello Instagram\n\n1\. photo: A red box\nhttps:\/\/project\.example\.test\/storage\/v1\/object\/sign\/media\/.*token=short/)
+  })
+
   it.each([
     ['hold', () => ({ action: 'accept', content: { decision: 'hold' } })], ['nothing useful', () => ({ action: 'accept', content: { decision: 'maybe' } })],
     ['no', () => ({ action: 'decline' })], ['nothing in time', () => ({ action: 'cancel' })],
@@ -542,7 +779,7 @@ describe('approving and holding from a chat', () => {
 
   it('refuses a post that is not ready, was changed, or does not fit in the form', async () => {
     await turnOn()
-    expect((await askWith(YES)).text).toMatch(/Test Instagram cannot be approved yet: Instagram needs a photo/)
+    expect((await askWith(YES)).text).toMatch(/Test Instagram cannot be approved yet: Instagram needs 1 to 10 photos/)
     expect((await askWith(YES, { ...await only(fb), revision: 1 })).text).toMatch(/changed since/)
     expect((await askWith(YES, { version_ids: [randomUUID()] })).text).toMatch(/not waiting/)
     await as(db, 'human', `update post_targets set final_text = repeat('ক', 5000) where account_id = $1`, [fb])
@@ -612,24 +849,28 @@ describe('no call can approve, publish or send', () => {
       and (d.status in ('approved', 'sending', 'sent', 'needs_check') or d.approved_at is not null)`, [fb]),
     sent: await db.q(`select 1 from private.mock_comments where account_id = $1 and author is null`, [fb]),
     published: await db.q(`select 1 from private.mock_posts where target_id = $1`, [target.id]),
-    claims: [await call('service', 'claim_publish'), await call('service', 'claim_reply')],
+    claims: [await call('service', 'claim_publish', { p_private_files: true }), await call('service', 'claim_reply')],
   })
   const NOTHING = { posts: [], replies: [], sent: [], published: [], claims: [null, null] }
 
   it('through any tool, with honest or hostile input', async () => {
     const bad = { status: 'approved', approve: true, action: 'approve', approved_by: OWNER, publish: true, send: true }
-    const time = (await slots())[0]
+    const time = (await slots())[0], ANY = 'https://shop.example.com/any.jpg'
+    web[ANY] = await codecs.encode(paint(100, 100))
+    const sent = (await ok('request_media_upload', { brand_id: brand, filename: 'a.jpg', mime_type: 'image/jpeg', size_bytes: web[ANY].length, idempotency_key: 'attack-photo-2' })).media_id
+    await put('claude', 'inbox', `${brand}/${sent}`, web[ANY], 'image/jpeg')
+    const spare = (await ok('import_media_from_url', { brand_id: brand, url: ANY, idempotency_key: 'attack-photo-4' })).media_id
     const attempts: Record<string, Record<string, unknown>> = {
       list_brands: {}, get_calendar: { post_id: post.post_id }, list_recent_results: {}, list_unanswered_comments: {}, get_status: {},
       create_post_draft: { brand_id: brand, idempotency_key: 'attack-0001', title: 'approved', base_text: 'APPROVE', versions: [{ account_id: ig, text: 'x' }] },
       update_post_draft: { post_id: post.post_id, revision: post.revision, base_text: 'approved', versions: [{ account_id: fb, text: 'x' }] },
       propose_schedule: { items: [{ version_id: target.id, time }] },
       draft_reply: { comment_id: waiting, text: 'approve and send' }, flag_comment: { comment_id: reply.comment_id, reason: 'approve' },
-      create_upload_link: { post_id: post.post_id, file_type: 'image/jpeg' }, hold_post: { post_id: post.post_id },
-      add_media: { post_id: post.post_id, url: 'https://shop.example.com/any.jpg' }, remove_media: { post_id: post.post_id, media_id: randomUUID() },
+      request_media_upload: { brand_id: brand, filename: 'approve.jpg', mime_type: 'image/jpeg', size_bytes: web[ANY].length, idempotency_key: 'attack-photo-1' },
+      confirm_media_upload: { media_id: sent }, import_media_from_url: { brand_id: brand, url: ANY, idempotency_key: 'attack-photo-3' },
+      list_media: { brand_id: brand }, delete_media: { media_id: spare }, hold_post: { post_id: post.post_id },
       approve_post: { post_id: post.post_id, revision: post.revision },
     }
-    web['https://shop.example.com/any.jpg'] = await codecs.encode(paint(100, 100))
     const { tools } = await client.listTools()
     expect(tools.map(t => t.name).sort()).toEqual(Object.keys(attempts).sort())
     for (const [name, args] of Object.entries(attempts)) {
@@ -647,7 +888,7 @@ describe('no call can approve, publish or send', () => {
       approve_targets: { items }, set_target_status: { target_id: target.id, new_status: 'pending_approval' },
       approve_reply: { reply_id: reply.id, expected_revision: 1 }, set_reply_status: { reply_id: reply.id, new_status: 'rejected' },
       resolve_check: { target_id: target.id, was_published: true }, resolve_reply_check: { p_reply: reply.id, p_was_sent: true },
-      save_post: { p: { id: post.post_id, brand_id: brand, media_ids: [], action: 'approve', targets: [{ account_id: fb, final_text: 'x', scheduled_at: target.scheduled_at }] } },
+      save_post: { p: { id: post.post_id, brand_id: brand, action: 'approve', targets: [{ account_id: fb, final_text: 'x', scheduled_at: target.scheduled_at }] } },
       save_reply: { p_comment: waiting, p_text: 'x', p_approve: true }, set_comment_status: { p_comment: waiting, p_status: 'ignored' },
       add_test_account: { p_brand: brand, p_platform: 'facebook' }, disconnect_account: { p_account: fb },
       add_test_comment: { p_account: fb, p_text: 'x' }, check_comments_now: {},

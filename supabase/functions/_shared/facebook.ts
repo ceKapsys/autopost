@@ -6,14 +6,14 @@ import type { Platform } from './platform.ts'
 const POSTS = 15 // recent posts whose comments are read
 const LONG = 60_000 // Facebook fetches the video before it answers
 
-export function facebook(graph: Graph, mediaUrl: (path: string) => string): Platform {
+export function facebook(graph: Graph, mediaUrl: (path: string) => Promise<string>): Platform {
   return {
     async prepare(job) {
       const photos = job.media.filter(m => !isVideo(m))
       if (!photos.length || job.container_id) return { ready: true }
       // Uploaded without being shown. Facebook removes them after a day if they are never used.
       const ids = await Promise.all(photos.map(async m => (await graph('POST', `${job.platform_account_id}/photos`, {
-        url: mediaUrl(m.path), published: 'false', alt_text_custom: m.alt_text,
+        url: await mediaUrl(m.path), published: 'false', alt_text_custom: m.alt_text,
       }, LONG)).id as string))
       return { ready: false, containerId: ids.join(','), retryInSeconds: 0 }
     },
@@ -22,7 +22,7 @@ export function facebook(graph: Graph, mediaUrl: (path: string) => string): Plat
       const page = job.platform_account_id
       const video = job.media.find(isVideo)
       if (video) {
-        const { id } = await graph('POST', `${page}/videos`, { file_url: mediaUrl(video.path), description: job.text }, LONG)
+        const { id } = await graph('POST', `${page}/videos`, { file_url: await mediaUrl(video.path), description: job.text }, LONG)
         // The post around the video has its own ID, which its comments refer to.
         const post = await graph('GET', id, { fields: 'post_id' }, 10_000).then(v => v.post_id as string | undefined, () => undefined)
         return { postId: !post ? id : post.includes('_') ? post : `${page}_${post}` }

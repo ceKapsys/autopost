@@ -4,6 +4,9 @@ export type Rpc = (fn: string, args?: Record<string, unknown>) => Promise<unknow
 /** An error whose message was written for Claude or the owner to read. */
 export class ToolError extends Error {}
 
+/** The file itself is the problem, so sending the same one again will not help. */
+export class BadFile extends ToolError {}
+
 /** The database refused the token itself. */
 export class BadToken extends Error {}
 

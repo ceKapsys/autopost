@@ -6,12 +6,12 @@ import { type Job, type Platform, PlatformError, type Prepared } from './platfor
 const ALBUM = 'album:' // the parts of an album are being processed; the album itself is not made yet
 const wait = (containerId: string, retryInSeconds: number): Prepared => ({ ready: false, containerId, retryInSeconds })
 
-export function instagram(graph: Graph, mediaUrl: (path: string) => string): Platform {
+export function instagram(graph: Graph, mediaUrl: (path: string) => Promise<string>): Platform {
   const container = async (job: Job, params: Record<string, string>) =>
     (await graph('POST', `${job.platform_account_id}/media`, params, 40_000)).id as string
-  const file = (m: Job['media'][number], inAlbum = false): Record<string, string> => isVideo(m)
-    ? { media_type: inAlbum ? 'VIDEO' : 'REELS', video_url: mediaUrl(m.path) }
-    : { image_url: mediaUrl(m.path), alt_text: m.alt_text }
+  const file = async (m: Job['media'][number], inAlbum = false): Promise<Record<string, string>> => isVideo(m)
+    ? { media_type: inAlbum ? 'VIDEO' : 'REELS', video_url: await mediaUrl(m.path) }
+    : { image_url: await mediaUrl(m.path), alt_text: m.alt_text }
   const status = (id: string) => graph('GET', id, { fields: 'status_code,status' }) as Promise<{ status_code: string; status?: string }>
 
   /** True when Instagram has finished with all of them. */
@@ -31,9 +31,9 @@ export function instagram(graph: Graph, mediaUrl: (path: string) => string): Pla
       const seconds = job.media.some(isVideo) ? 30 : 5
       if (!job.container_id) {
         if (job.media.length === 1) {
-          return wait(await container(job, { ...file(job.media[0]), caption: job.text }), seconds)
+          return wait(await container(job, { ...await file(job.media[0]), caption: job.text }), seconds)
         }
-        const parts = await Promise.all(job.media.map(m => container(job, { ...file(m, true), is_carousel_item: 'true' })))
+        const parts = await Promise.all(job.media.map(async m => container(job, { ...await file(m, true), is_carousel_item: 'true' })))
         return wait(ALBUM + parts.join(','), seconds)
       }
       if (job.container_id.startsWith(ALBUM)) {
