@@ -1,4 +1,4 @@
-import type { Media } from './media'
+import { inOrder, type Shown, SHOWN_COLUMNS } from './media'
 
 export type Status = 'draft' | 'pending_approval' | 'approved' | 'publishing' | 'published' | 'failed' | 'needs_check' | 'cancelled'
 export type Platform = 'facebook' | 'instagram' | 'linkedin'
@@ -18,11 +18,12 @@ export type Target = {
   by_hand: boolean
   pressed_at: string | null
   accounts: Account & { brands: { id: string; name: string; timezone: string } }
-  posts: { title: string; link_url: string | null; created_by: string; post_media: { position: number; media: Media }[] }
+  posts: { title: string; link_url: string | null; created_by: string }
+  version_media: Shown[]
 }
 export const TARGET_COLUMNS = `id, post_id, account_id, final_text, scheduled_at, status, revision, last_error, by_hand, pressed_at,
   accounts!inner(id, name, platform, status, is_test, brands!inner(id, name, timezone)),
-  posts!inner(title, link_url, created_by, post_media(position, media(id, storage_path, mime_type, alt_text, removed_at)))`
+  posts!inner(title, link_url, created_by), ${SHOWN_COLUMNS}`
 
 export const STATUS: Record<Status, { label: string; style: string }> = {
   draft: { label: 'Draft', style: 'bg-ink/[0.06] text-muted-foreground' },
@@ -35,5 +36,4 @@ export const STATUS: Record<Status, { label: string; style: string }> = {
   cancelled: { label: 'Cancelled', style: 'bg-ink/[0.06] text-muted-foreground line-through' },
 }
 export const LOCKED: Status[] = ['publishing', 'published', 'needs_check']
-export const media = (t: Target) =>
-  [...t.posts.post_media].sort((a, b) => a.position - b.position).map(m => m.media)
+export const media = (t: Target) => inOrder(t.version_media)

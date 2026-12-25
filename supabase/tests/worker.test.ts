@@ -25,7 +25,7 @@ beforeEach(async () => {
       return (fn === 'claim_expired_media' ? rows.map(r => r.r) : rows[0].r) as any
     },
     deleteFiles: async p => { deleted.push(...p) },
-    mediaUrl: p => `https://files.example.test/${p}`,
+    mediaUrl: async p => `https://files.example.test/${p}`,
   }
   brand = (await as(db, 'human', `insert into brands (name) values ('Test') returning id`))[0].id
   fb = (await as(db, 'human', `select add_test_account($1, 'facebook') id`, [brand]))[0].id
@@ -40,13 +40,28 @@ async function addPhoto(width: number, height: number): Promise<string> {
     [brand, width, height]))[0].id
 }
 
-const save = async (post: Record<string, unknown>) => (await as(db, 'human', 'select save_post($1::jsonb) id',
-  [JSON.stringify({ brand_id: brand, title: '', base_text: '', link_url: null, media_ids: [], targets: [], ...post })]))[0].id as string
+type Version = { account_id: string; final_text: string; scheduled_at: string | Date | null; media?: string[] }
+/** "files" go to every version that has no list of its own. */
+const save = async ({ targets = [], files = [], ...post }: { targets?: Version[]; files?: string[] } & Record<string, unknown>) =>
+  (await as(db, 'human', 'select save_post($1::jsonb) id', [JSON.stringify({
+    brand_id: brand, title: '', base_text: '', link_url: null, ...post,
+    targets: targets.map(t => ({ ...t, media: (t.media ?? files).map(media_id => ({ media_id })) })),
+  })]))[0].id as string
+/** The files of each version of a post, in order. */
+const shown = async (post: string, account: string) => (await db.q(`select vm.media_id from version_media vm join post_targets t on t.id = vm.version_id
+  where t.post_id = $1 and t.account_id = $2 order by vm.position`, [post, account])).map(r => r.media_id)
+/** Changes a version in a way that the rules do not allow. */
+const force = async (sql: string, args: unknown[]) => {
+  await db.q('alter table post_targets disable trigger guard')
+  await db.q(sql, args)
+  await db.q('alter table post_targets enable trigger guard')
+}
+const claim = () => backend.rpc<Job>('claim_publish', { p_private_files: true })
 
 /** An approved post that is due now. */
-async function due(text = 'Hello', account = fb, media_ids: string[] = []): Promise<string> {
+async function due(text = 'Hello', account = fb, files: string[] = []): Promise<string> {
   const post = await save({
-    base_text: text, media_ids, action: 'approve',
+    base_text: text, files, action: 'approve',
     targets: [{ account_id: account, final_text: text, scheduled_at: new Date().toISOString() }],
   })
   const id = (await db.q('select id from post_targets where post_id = $1', [post]))[0].id
@@ -163,7 +178,7 @@ describe('failures', () => {
 
   it('treats a worker that died mid-publish as unknown, not as a retry', async () => {
     const id = await due()
-    const job = await backend.rpc<Job>('claim_publish')
+    const job = await claim()
     expect(await backend.rpc('begin_submit', { p_target: id, p_token: job.token })).toBe(true)
     await backend.rpc('mock_publish', { p_target: id, p_body: 'Hello' }) // it went out, then the worker died
     expect(await work()).toEqual({})
@@ -174,7 +189,7 @@ describe('failures', () => {
 
   it('takes over safely from a worker that died before publishing', async () => {
     const id = await due()
-    const old = await backend.rpc<Job>('claim_publish')
+    const old = await claim()
     await wait(id)
     expect(await work()).toEqual({ published: 1 })
     // The first worker wakes up late: it may neither publish nor overwrite the result.
@@ -185,9 +200,9 @@ describe('failures', () => {
 
   it('shuts out a slow worker while its replacement is still working', async () => {
     const id = await due()
-    const slow = await backend.rpc<Job>('claim_publish')
+    const slow = await claim()
     await wait(id)
-    const fresh = await backend.rpc<Job>('claim_publish')
+    const fresh = await claim()
     expect(await backend.rpc('begin_submit', { p_target: id, p_token: slow.token })).toBe(false)
     expect(await backend.rpc('finish_publish', { p_target: id, p_token: slow.token, p_outcome: 'temporary', p_error: 'x' })).toBe('stale')
     expect(await backend.rpc('begin_submit', { p_target: id, p_token: fresh.token })).toBe(true)
@@ -195,7 +210,7 @@ describe('failures', () => {
 
   it('allows the irreversible step only once per claim', async () => {
     const id = await due()
-    const job = await backend.rpc<Job>('claim_publish')
+    const job = await claim()
     const go = () => backend.rpc('begin_submit', { p_target: id, p_token: job.token })
     expect(await go()).toBe(true)
     expect(await go()).toBe(false)
@@ -256,7 +271,7 @@ describe('saving from the composer', () => {
   const at = () => new Date(Date.now() + 86400e3).toISOString()
 
   it.each(['claude', 'service', 'stranger', 'anon'] as const)('is refused for %s', async who => {
-    await expect(as(db, who, 'select save_post($1::jsonb)', [JSON.stringify({ brand_id: brand, media_ids: [], targets: [] })])).rejects.toThrow()
+    await expect(as(db, who, 'select save_post($1::jsonb)', [JSON.stringify({ brand_id: brand, targets: [] })])).rejects.toThrow()
   })
 
   it('keeps the approval when nothing changed, and drops it when something did', async () => {
@@ -265,44 +280,105 @@ describe('saving from the composer', () => {
     const status = async () => (await db.q('select status from posts where id = $1', [id]))[0].status
     await save({ ...post, id, action: 'draft' })
     expect(await status()).toBe('approved')
-    await save({ ...post, id, action: 'draft', media_ids: [photo] })
+    await save({ ...post, id, action: 'draft', files: [photo] })
     expect(await status()).toBe('pending_approval')
   })
 
   it('cancels a removed account and restores it when added back', async () => {
     const targets = [fb, ig].map(account_id => ({ account_id, final_text: 'a', scheduled_at: at() }))
-    const id = await save({ targets, media_ids: [photo], action: 'approve' })
+    const id = await save({ targets, files: [photo], action: 'approve' })
     const list = async () => (await db.q(`select status from post_targets where post_id = $1 order by account_id = $2`, [id, ig])).map(r => r.status)
-    await save({ id, targets: [targets[0]], media_ids: [photo], action: 'draft' })
+    await save({ id, targets: [targets[0]], files: [photo], action: 'draft' })
     expect(await list()).toEqual(['approved', 'cancelled'])
-    await save({ id, targets, media_ids: [photo], action: 'draft' })
+    await save({ id, targets, files: [photo], action: 'draft' })
     expect(await list()).toEqual(['approved', 'draft'])
   })
 
-  it('refuses to change media once part of the post is published', async () => {
-    const id = await save({ targets: [{ account_id: fb, final_text: 'a', scheduled_at: new Date().toISOString() }], action: 'approve' })
-    await db.q(`alter table post_targets disable trigger guard`)
-    await db.q(`update post_targets set status = 'published' where post_id = $1`, [id])
-    await db.q(`alter table post_targets enable trigger guard`)
-    await expect(save({ id, media_ids: [photo] })).rejects.toThrow(/already published/)
+  it('gives each version its own photos, and keeps those of a version that is out', async () => {
+    const other = await addPhoto(1000, 1000), third = await addPhoto(1000, 1000)
+    const targets = [{ account_id: fb, final_text: 'a', scheduled_at: at(), media: [photo, other] }, { account_id: ig, final_text: 'a', scheduled_at: at(), media: [other] }]
+    const id = await save({ targets, action: 'approve' })
+    expect([await shown(id, fb), await shown(id, ig)]).toEqual([[photo, other], [other]])
+    await force(`update post_targets set status = 'published' where post_id = $1 and account_id = $2`, [id, fb])
+    await save({ id, action: 'draft', targets: targets.map(t => ({ ...t, media: [third] })) })
+    expect([await shown(id, fb), await shown(id, ig)]).toEqual([[photo, other], [third]])
+  })
+
+  it('takes the approval only from the version whose photos, order or descriptions changed', async () => {
+    const other = await addPhoto(1000, 1000)
+    const targets = [fb, ig].map(account_id => ({ account_id, final_text: 'a', scheduled_at: at() }))
+    const id = await save({ targets, files: [photo, other], action: 'approve' })
+    const statuses = async () => (await db.q(`select status, revision from post_targets where post_id = $1 order by account_id = $2`, [id, ig]))
+    const [{ revision: before }, { revision: kept }] = await statuses()
+    await save({ id, action: 'draft', targets: [{ ...targets[0], media: [other, photo] }, targets[1]], files: [photo, other] })
+    expect(await statuses()).toEqual([{ status: 'pending_approval', revision: before + 1 }, { status: 'approved', revision: kept }])
+    const media = [{ media_id: photo, alt_text: 'A red box' }, { media_id: other, alt_text: '' }]
+    await as(db, 'human', 'select save_post($1::jsonb)', [JSON.stringify({ id, title: '', base_text: '', link_url: null, action: 'draft', targets: targets.map(t => ({ ...t, media })) })])
+    expect((await statuses()).map(s => s.status)).toEqual(['pending_approval', 'pending_approval'])
+  })
+
+  it('takes no file of another brand', async () => {
+    const [other] = await as(db, 'human', `insert into brands (name) values ('Other') returning id`)
+    const [{ id }] = await as(db, 'human', `insert into media (brand_id, storage_path, mime_type, size_bytes)
+      values ($1, gen_random_uuid() || '/' || gen_random_uuid() || '.jpg', 'image/jpeg', 1000) returning id`, [other.id])
+    await expect(save({ targets: [{ account_id: fb, final_text: 'a', scheduled_at: null }], files: [id] })).rejects.toThrow(/Facebook version .*file 1 was not found/)
   })
 
   it.each([
-    ['Instagram without media', () => ({ account: ig, text: 'a', media: [] as string[] }), /needs a photo/],
+    ['Instagram without media', () => ({ account: ig, text: 'a', media: [] as string[] }), /^Instagram version \(.*\): Instagram needs 1 to 10 photos or a video\.$/],
     ['a long Instagram caption', () => ({ account: ig, text: 'a'.repeat(2201), media: [photo] }), /2,200/],
     ['31 hashtags', () => ({ account: ig, text: '#a '.repeat(31), media: [photo] }), /30 hashtags/],
     ['text with a fact still to confirm', () => ({ account: fb, text: 'Open until [confirm] pm', media: [] }), /CONFIRM/],
     ['an empty Facebook post', () => ({ account: fb, text: ' ', media: [] }), /Add text/],
   ])('refuses to approve %s', async (_n, make, message) => {
     const { account, text, media } = make()
-    await expect(save({ media_ids: media, action: 'approve', targets: [{ account_id: account, final_text: text, scheduled_at: at() }] })).rejects.toThrow(message)
+    await expect(save({ files: media, action: 'approve', targets: [{ account_id: account, final_text: text, scheduled_at: at() }] })).rejects.toThrow(message)
   })
 
   it('refuses photo shapes Instagram rejects, but allows them on Facebook', async () => {
     const tall = await addPhoto(900, 1200)
-    const post = (account_id: string) => save({ media_ids: [tall], action: 'approve', targets: [{ account_id, final_text: '', scheduled_at: at() }] })
-    await expect(post(ig)).rejects.toThrow(/too tall/)
+    const post = (account_id: string) => save({ files: [tall], action: 'approve', targets: [{ account_id, final_text: '', scheduled_at: at() }] })
+    await expect(post(ig)).rejects.toThrow('Photo 1 is 900 × 1200, too tall for Instagram, which takes 4:5 to 1.91:1. Use a cropped copy.')
     await post(fb)
+  })
+
+  it('names everything that is wrong with the files of each platform', async () => {
+    const [li] = await as(db, 'human', `select add_test_account($1, 'linkedin') id`, [brand])
+    const video = async (mime = 'video/mp4', width = 1080) => (await as(db, 'human', `insert into media (brand_id, storage_path, mime_type, size_bytes, width, height, duration_ms)
+      values ($1, gen_random_uuid() || '/' || gen_random_uuid() || $2, $3, 1000, $4, 1920, 9000) returning id`, [brand, mime === 'video/mp4' ? '.mp4' : '.mov', mime, width]))[0].id as string
+    const clip = await video(), mov = await video('video/quicktime'), huge = await video('video/mp4', 2160)
+    const many = await Promise.all(Array.from({ length: 11 }, () => addPhoto(1000, 1000)))
+    const says = async (account_id: string, files: string[], link_url: string | null = null) => {
+      const id = await save({ files, link_url, targets: [{ account_id, final_text: 'a', scheduled_at: at() }] })
+      return (await as(db, 'human', 'select problem(t) p from post_targets t where post_id = $1', [id]))[0].p
+    }
+    expect(await says(fb, [photo], 'https://example.com')).toBe(`Facebook can't have a link and photos together. Remove one of them.`)
+    expect(await says(fb, [clip], 'https://example.com')).toBe(`Facebook can't have a link and a video together. Remove one of them.`)
+    expect(await says(fb, [clip, photo])).toBe('Facebook takes one video or several photos, not both.')
+    expect(await says(fb, [mov])).toBeNull()
+    expect(await says(ig, many)).toBe('Instagram takes 10 photos and videos at most. Remove 1.')
+    expect(await says(ig, [clip, photo, mov])).toBeNull()
+    expect(await says(ig, [photo, huge, await addPhoto(1440, 600)])).toBe('Video 2 is 2160 pixels wide. Instagram takes 1920 at most. Make it smaller. ' +
+      'Photo 3 is 1440 × 600, too wide for Instagram, which takes 4:5 to 1.91:1. Use a cropped copy.')
+    expect(await says(li.id, [photo, clip])).toBe('LinkedIn takes one video or several photos, not both.')
+    expect(await says(li.id, [mov])).toBe('Video 1 is a MOV file. LinkedIn takes only MP4.')
+    expect(await says(li.id, many)).toBeNull()
+  })
+
+  it('checks once more before publishing, and says why it did not', async () => {
+    const id = await due('Hi', ig, [photo]), fine = await due('Hello')
+    await db.q('update media set width = 5000 where id = $1', [photo]) // as if the rules had become stricter
+    expect(await work()).toEqual({ published: 1 })
+    expect(await get(id)).toMatchObject({ status: 'failed', next_attempt_at: null, last_error: expect.stringMatching(/too wide for Instagram/) })
+    expect((await get(fine)).status).toBe('published')
+    expect(await work()).toEqual({})
+  })
+
+  it('gives nothing to a worker from before the files became private', async () => {
+    const id = await due()
+    expect(await backend.rpc('claim_publish', { p_private_files: false })).toBeNull()
+    await expect(as(db, 'service', 'select claim_publish()')).rejects.toThrow(/does not exist/)
+    expect((await get(id)).status).toBe('approved')
   })
 
   it('refuses a time that has passed', async () => {
@@ -367,7 +443,7 @@ describe('media clean-up', () => {
   })
 
   it('keeps files while one version is out and another still waits', async () => {
-    const post = await save({ base_text: 'x', media_ids: [photo], action: 'submit', targets: [fb, ig].map(account_id =>
+    const post = await save({ base_text: 'x', files: [photo], action: 'submit', targets: [fb, ig].map(account_id =>
       ({ account_id, final_text: 'x', scheduled_at: new Date(Date.now() + 3e6).toISOString() })) })
     await db.q('alter table post_targets disable trigger guard')
     await db.q(`update post_targets set status = 'published', approved_by = $3, approved_at = now(), published_at = now() - interval '30 days' where post_id = $1 and account_id = $2`, [post, fb, OWNER])
@@ -377,26 +453,34 @@ describe('media clean-up', () => {
     expect(await expiry()).toBe('1')
   })
 
-  it('clears what Claude sent, once it is converted or too old', async () => {
-    const post = await save({ base_text: 'x', targets: [{ account_id: fb, final_text: 'x', scheduled_at: null }] })
-    const add = async (used: boolean, hours: number) => (await db.q(`insert into private.uploads (post_id, inbox_path, used_at, created_at)
-      values ($1, gen_random_uuid(), case when $2 then now() end, now() - make_interval(hours => $3)) returning *`, [post, used, hours]))[0]
-    const used = await add(true, 0), old = await add(false, 4), open = await add(false, 2)
-    await db.q(`insert into storage.objects (bucket_id, name) values ('media', $1), ('media', $2)`, [`${old.media_path}.jpg`, `${used.media_path}.jpg`])
+  it('clears what Claude sent, once it is checked, refused or too old', async () => {
+    const add = async (status: string, hours: number) => {
+      const [m] = await db.q(`insert into media (brand_id, status, source, storage_path, mime_type, size_bytes, created_at, delete_after)
+        select $1::uuid, $2::text, 'upload', case when $2 = 'ready' then $1 || '/' || gen_random_uuid() || '.jpg' end, 'image/jpeg', 1000,
+          now() - make_interval(hours => $3), now() - make_interval(hours => $3) + case $2 when 'pending' then interval '24 hours' else interval '7 days' end returning id`, [brand, status, hours])
+      await db.q(`insert into storage.objects (bucket_id, name) values ('inbox', $1)`, [`${brand}/${m.id}`])
+      return `${brand}/${m.id}`
+    }
+    const [ready, refused, old, open, oldRefusal] = [await add('ready', 0), await add('rejected', 0), await add('pending', 25), await add('pending', 2), await add('rejected', 200)]
     const gone: string[] = []
-    backend.deleteFiles = async (p, bucket = 'media') => { gone.push(...p.map(x => `${bucket}/${x}`)) }
-    expect(await work()).toEqual({ uploads_cleared: 2 })
-    expect(gone.sort()).toEqual([`inbox/${used.inbox_path}`, `inbox/${old.inbox_path}`, `media/${old.media_path}.jpg`].sort())
-    const left = await db.q('select id, inbox_path from private.uploads where post_id = $1', [post])
-    expect(left).toHaveLength(2)
-    expect(left).toContainEqual({ id: used.id, inbox_path: null })
-    expect(left).toContainEqual({ id: open.id, inbox_path: open.inbox_path })
+    backend.deleteFiles = async (p, bucket = 'media') => {
+      gone.push(...p.map(x => `${bucket}/${x}`))
+      await db.q(`select set_config('storage.allow_delete_query', 'true', true)`)
+      for (const name of p) await db.q('delete from storage.objects where bucket_id = $1 and name = $2', [bucket, name])
+    }
+    expect((await db.q('select private.has_work() w'))[0].w).toBe(true)
+    expect(await work()).toEqual({ files_deleted: 6, inbox_cleared: 4 })
+    expect(gone.sort()).toEqual([
+      ...[ready, refused, old, oldRefusal].map(n => `inbox/${n}`), ...[old, oldRefusal].flatMap(n => ['.jpg', '.mp4', '.mov'].map(e => `media/${n}${e}`)),
+    ].sort())
+    const left = await db.q(`select brand_id || '/' || id n from media where source = 'upload' and removed_at is null`)
+    expect(left.map(r => r.n).sort()).toEqual([ready, refused, open].sort())
     expect(await work()).toEqual({})
   })
 
   it('keeps media that another post still needs', async () => {
     await due('one', fb, [photo])
-    await save({ media_ids: [photo], targets: [{ account_id: fb, final_text: 'two', scheduled_at: null }] })
+    await save({ files: [photo], targets: [{ account_id: fb, final_text: 'two', scheduled_at: null }] })
     await work()
     expect(await expiry()).toBeNull()
   })
@@ -405,8 +489,9 @@ describe('media clean-up', () => {
     await expire()
     backend.deleteFiles = async () => { throw new Error('storage down') }
     await expect(work()).rejects.toThrow('storage down')
-    await expect(save({ media_ids: [photo] })).rejects.toThrow(/was deleted/)
-    await db.q(`update media set removed_at = now() - interval '2 hours'`)
+    const reuse = () => save({ files: [photo], targets: [{ account_id: fb, final_text: 'x', scheduled_at: null }] })
+    await expect(reuse()).rejects.toThrow(/photo 1 was deleted/)
+    await db.q(`update media set deleting_since = now() - interval '2 hours'`)
     backend.deleteFiles = async p => { deleted.push(...p) }
     expect(await work()).toEqual({ files_deleted: 1 })
   })
@@ -414,9 +499,9 @@ describe('media clean-up', () => {
 
 describe('worker access', () => {
   it('keeps every worker step away from the browser and Claude', async () => {
-    const fns = ['claim_publish()', 'claim_check()', 'begin_submit(gen_random_uuid(), gen_random_uuid())',
+    const fns = ['claim_publish(true)', 'claim_check()', 'begin_submit(gen_random_uuid(), gen_random_uuid())',
       `finish_publish(gen_random_uuid(), gen_random_uuid(), 'published')`, `mock_publish(gen_random_uuid(), 'x')`,
-      'claim_expired_media()', 'list_old_uploads()', `uploads_deleted('{}')`, `check_worker_secret('x')`]
+      'claim_expired_media()', 'list_inbox_leftovers()', `check_worker_secret('x')`]
     for (const who of ['human', 'claude', 'anon'] as const) {
       for (const f of fns) await expect(as(db, who, `select ${f}`), `${who} ${f}`).rejects.toThrow(/permission denied/)
     }

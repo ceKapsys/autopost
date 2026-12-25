@@ -48,8 +48,8 @@ async function fill() {
   await db.q(`insert into storage.objects (bucket_id, name, metadata) values ('media', $1, '{"size": 100}')`, [media[0].storage_path])
   const target: Record<string, string> = {}
   for (const status of ['draft', 'pending_approval', 'approved', 'publishing', 'published', 'failed', 'needs_check', 'cancelled']) {
-    const post = await call('human', 'save_post', { p: { brand_id: brand, title: status, base_text: 'হ্যালো', media_ids: status === 'approved' ? [media[0].id] : [],
-      action: 'draft', targets: [{ account_id: fb, final_text: `${status} হ্যালো`, scheduled_at: new Date(Date.now() - 60_000).toISOString() }] } })
+    const post = await call('human', 'save_post', { p: { brand_id: brand, title: status, base_text: 'হ্যালো', 
+      action: 'draft', targets: [{ account_id: fb, media: status === 'approved' ? [{ media_id: media[0].id, alt_text: 'লাল' }] : [], final_text: `${status} হ্যালো`, scheduled_at: new Date(Date.now() - 60_000).toISOString() }] } })
     target[status] = (await db.q('select id from post_targets where post_id = $1', [post]))[0].id
     await force('post_targets', target[status], `status = '${status}', attempts = 2, claim_token = gen_random_uuid(),
       next_attempt_at = now() - interval '1 minute', submit_started_at = now(), ${APPROVED}
@@ -78,7 +78,7 @@ describe('backups', () => {
     const LEFT_OUT = ['account_tokens', 'allowed_emails', 'worker_settings', 'function_calls', 'restore_file', 'mock_posts', 'mock_comments',
       'connect_states', 'found_accounts', 'forgotten_comments',
       // After a restore Claude may not approve until the owner says so again.
-      'uploads', 'claude_rights', 'approval_questions'].map(t => `private.${t}`)
+      'claude_rights', 'approval_questions'].map(t => `private.${t}`)
     const every = (await db.q(`select schemaname || '.' || tablename t from pg_tables where schemaname in ('public', 'private')`)).map(r => r.t)
     expect(every.sort()).toEqual([...await names(), ...LEFT_OUT].sort())
   })
@@ -105,7 +105,7 @@ describe('backups', () => {
     await db.q(`delete from private.category_words where word = 'fantabulous'`)
     expect(await restore(backup)).toBe('Restored 1 brands, 8 posts and 7 comments. Everything is paused and nothing is approved.')
 
-    for (const t of ['private.category_words', 'public.brands', 'public.accounts', 'public.schedule_slots', 'public.post_media', 'public.comments', 'public.comment_sync']) {
+    for (const t of ['private.category_words', 'public.brands', 'public.accounts', 'public.schedule_slots', 'public.version_media', 'public.comments', 'public.comment_sync']) {
       expect(await all(t), t).toEqual(before[t])
     }
     const finished = (rows: Row[]) => rows.filter(r => ['published', 'failed', 'cancelled', 'sent', 'rejected'].includes(r.status)).map(({ updated_at: _, ...r }) => r)
@@ -137,7 +137,7 @@ describe('backups', () => {
     // Even after pressing Resume, the workers find nothing to do.
     expect((await db.q('select paused from app_settings'))[0].paused).toBe(true)
     await as(db, 'human', 'update app_settings set paused = false')
-    for (const fn of ['claim_publish', 'claim_reply', 'claim_check', 'claim_reply_check']) expect(await call('service', fn), fn).toBeNull()
+    for (const fn of ['claim_publish', 'claim_reply', 'claim_check', 'claim_reply_check']) expect(await call('service', fn, fn === 'claim_publish' ? { p_private_files: true } : {}), fn).toBeNull()
     expect((await db.q('select auto_send from faq_rules'))[0].auto_send).toBe(false)
     // The rules are back on.
     await expect(db.q(`update post_targets set status = 'approved' where id = $1`, [target.approved])).rejects.toThrow(/Not allowed/)
@@ -153,6 +153,19 @@ describe('backups', () => {
     expect(await db.q('select status, token_expires_at from accounts where id = $1', [ig])).toEqual([{ status: 'needs_reconnect', token_expires_at: null }])
     expect(await db.q('select id from media where file_deleted and removed_at is not null')).toEqual([{ id: media[0].id }])
     expect((await as(db, 'human', 'select problem(t) p from post_targets t where id = $1', [target.approved]))[0].p).toMatch(/deleted/)
+  })
+
+  it('from before each version had its own photos still work', async () => {
+    const { target, media } = await fill()
+    const backup = await call('human', 'export_backup')
+    const [{ post_id }] = await db.q('select post_id from post_targets where id = $1', [target.approved])
+    delete backup.tables['public.version_media']
+    backup.tables['public.post_media'] = [{ post_id, media_id: media[0].id, position: 0 }]
+    for (const m of backup.tables['public.media']) for (const c of ['status', 'source', 'kind', 'created_by', 'cropped']) delete m[c]
+    await wipe()
+    await restore(backup)
+    expect(await db.q('select * from version_media')).toEqual([{ version_id: target.approved, media_id: media[0].id, position: 0, alt_text: 'লাল' }])
+    expect(await db.q('select distinct status, source, kind from media')).toEqual([{ status: 'ready', source: 'dashboard', kind: 'photo' }])
   })
 
   it('from before a new column existed still work', async () => {

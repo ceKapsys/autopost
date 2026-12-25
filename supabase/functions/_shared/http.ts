@@ -27,4 +27,4 @@ export const sameText = (a: string | null | undefined, b: string | null | undefi
 export const sentSince = (at: string | undefined, started: string | null) =>
   !!at && !!started && Date.parse(at) >= Date.parse(started) - 120_000
 
-export const isVideo = (m: { mime_type: string }) => m.mime_type === 'video/mp4'
+export const isVideo = (m: { mime_type: string }) => m.mime_type.startsWith('video/')

@@ -130,7 +130,7 @@ const waiting = (id: string, problem: string | null, revision = 1) => ({
   id, post_id: `post-${id}`, account_id: 'a', final_text: `Text ${id}`, scheduled_at: '2026-12-24T14:10:00Z',
   status: 'pending_approval', revision, last_error: null, problem,
   accounts: { id: 'a', name: 'Page', platform: 'facebook', brands: { id: 'b', name: 'B', timezone: 'Asia/Dhaka' } },
-  posts: { title: '', link_url: null, created_by: 'claude', post_media: [] },
+  posts: { title: '', link_url: null, created_by: 'claude' }, version_media: [],
 })
 
 it('approves exactly the versions on screen, and never one with a problem', async () => {
@@ -318,6 +318,32 @@ it('counts LinkedIn characters and says that the owner has to press', async () =
   open('/compose')
   expect(await screen.findByText('0 of 3,000 characters')).toBeTruthy()
   expect(screen.getByText(/LinkedIn does not allow automatic posting/)).toBeTruthy()
+})
+
+it('keeps different photos for one account apart from the shared ones', async () => {
+  const photo = (id: string) => ({ id, storage_path: `b/${id}.jpg`, mime_type: 'image/jpeg', alt_text: '', removed_at: null })
+  const show = (...ids: string[]) => ids.map((id, position) => ({ position, alt_text: `About ${id}`, media: photo(id) })).reverse()
+  const version = (account_id: string, ...ids: string[]) =>
+    ({ account_id, final_text: 'Hello', scheduled_at: '2099-01-01T10:00:00Z', status: 'pending_approval', last_error: null, version_media: show(...ids) })
+  state.rows.accounts = [{ id: 'f', name: 'Page', platform: 'facebook', status: 'active', is_test: false }, { id: 'i', name: 'Shop', platform: 'instagram', status: 'active', is_test: false }]
+  state.rows.posts = { title: '', base_text: 'Hello', link_url: null, brands: { id: 'b', name: 'B', timezone: 'Asia/Dhaka' },
+    post_targets: [version('f', 'one', 'two'), version('i', 'one', 'two')] } as never
+  open('/compose/p')
+  const shop = within(await screen.findByRole('region', { name: 'Shop' }))
+  const own = shop.getByRole('checkbox', { name: 'Use different photos for this account' })
+  expect(own.getAttribute('aria-checked')).toBe('false') // the same list for both
+  await userEvent.click(own)
+  await userEvent.click(shop.getByRole('button', { name: 'Move item 2 for Shop earlier' }))
+  const describe = shop.getByRole('textbox', { name: 'Description of photo 1 for Shop' })
+  await userEvent.clear(describe)
+  await userEvent.type(describe, 'A red box')
+  await userEvent.click(within(screen.getByRole('region', { name: 'Post' })).getByRole('button', { name: 'Remove item 1' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Send for approval' }))
+  const [[fn, { p }]] = state.calls as [[string, { p: { action: string; targets: { account_id: string; media: unknown }[] } }]]
+  expect([fn, p.action]).toEqual(['save_post', 'submit'])
+  expect(p.targets.map(t => [t.account_id, t.media])).toEqual([
+    ['f', [{ media_id: 'two', alt_text: 'About two' }]],
+    ['i', [{ media_id: 'two', alt_text: 'A red box' }, { media_id: 'one', alt_text: 'About one' }]]])
 })
 
 it('deletes a person\'s data only after a long press in a box that asks', async () => {

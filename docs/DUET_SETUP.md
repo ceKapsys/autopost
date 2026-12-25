@@ -56,9 +56,10 @@ In Claude, open the connector's **Permissions** tab.
 |---|---|---|
 | `approve_post` | Always ask | A second question before the form, and a scheduled task cannot get past it |
 | `hold_post` | Always allow | It only makes a post wait |
-| `create_upload_link`, `add_media` | Always allow | They only add to a post that still waits for you |
-| `list_brands`, `get_calendar`, `list_recent_results`, `list_unanswered_comments`, `get_status`, `create_post_draft`, `draft_reply`, `flag_comment` | Always allow | A scheduled task can stall or skip a tool that has to ask. What these save still waits for you |
-| `update_post_draft`, `propose_schedule`, `remove_media` | Always ask | Changing an approved post removes your approval, so it could miss its time. The four tasks do not need these |
+| `request_media_upload`, `confirm_media_upload`, `import_media_from_url` | Always allow | They only add a file to the brand's library |
+| `list_brands`, `list_media`, `get_calendar`, `list_recent_results`, `list_unanswered_comments`, `get_status`, `create_post_draft`, `draft_reply`, `flag_comment` | Always allow | A scheduled task can stall or skip a tool that has to ask. What these save still waits for you |
+| `update_post_draft`, `propose_schedule` | Always ask | Changing an approved post removes your approval, so it could miss its time. The four tasks do not need these |
+| `delete_media` | Always ask | A deleted file cannot be brought back. It refuses files that a scheduled or published post uses |
 
 ## 5. Test in a normal chat first
 
@@ -93,8 +94,8 @@ chats. A LinkedIn post still needs **Post now** in the dashboard, and replies ar
 | On Claude's or Duet's own computer, such as a picture it made | "Add the picture you made to the post." It asks for an upload link and sends the file there |
 | On your phone or computer | Add it in the dashboard. Claude cannot pass on a file from the chat to a connector like this one unless it has a computer of its own |
 
-JPEG, PNG and WebP photos up to 25 MB, and MP4 videos up to 50 MB, from 3 seconds to 15 minutes. Photos become JPEG, at most
-1,440 pixels wide. Links to Facebook, Instagram, LinkedIn, TikTok, X and YouTube pages are refused.
+JPEG, PNG and WebP photos up to 15 MB, and MP4 or MOV videos up to 50 MB, from 3 seconds to 15 minutes. LinkedIn takes MP4
+only. Photos become JPEG, at most 1,440 pixels wide. Links to Facebook, Instagram, LinkedIn, TikTok, X and YouTube pages are refused.
 
 If sending the file fails because the network is blocked, allow your Supabase address (`YOUR-PROJECT.supabase.co`) in
 Claude's settings for network access, or use a public address.
@@ -102,6 +103,10 @@ Claude's settings for network access, or use a public address.
 Real accounts work the same way as test accounts. Connect them first: [Facebook and Instagram](META_SETUP.md),
 [LinkedIn](LINKEDIN_SETUP.md). Claude never sees their keys. For LinkedIn, Claude can draft and propose a time, but the
 post goes out only when you press **Post now**, and Claude cannot see LinkedIn comments.
+
+You can give each account its own photos: "Use the first two photos on Instagram and only the first on Facebook." Claude gets
+a link to look at each file, and reads what each version still needs. Changing the photos of an approved post removes
+your approval, as with any other change.
 
 ## 8. Check whether Claude Duet can use it
 

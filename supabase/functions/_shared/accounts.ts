@@ -17,12 +17,15 @@ export function platforms(db: Backend, metaSecret?: string, fetcher?: Fetch) {
     return t
   }
 
+  // A link that could not be made means that nothing was sent yet, so it is safe to try again.
+  const link = (path: string) => db.mediaUrl(path).catch(() => { throw new PlatformError('temporary', 'The photo or video could not be read from storage.') })
+
   const posts: Pick = job => {
     if (job.is_test) return mockPlatform(db)
     const real = async (): Promise<Platform> => {
       const t = await token(job.account_id)
-      if (job.platform === 'linkedin') return linkedin(t, db.mediaUrl, fetcher)
-      return (job.platform === 'instagram' ? instagram : facebook)(graph(t, metaSecret, fetcher), db.mediaUrl)
+      if (job.platform === 'linkedin') return linkedin(t, link, fetcher)
+      return (job.platform === 'instagram' ? instagram : facebook)(graph(t, metaSecret, fetcher), link)
     }
     return {
       prepare: async j => (await real()).prepare(j),

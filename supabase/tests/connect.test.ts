@@ -94,13 +94,13 @@ describe('connecting Facebook and Instagram', () => {
   it('renews the connection of an account that is already here, and holds back what is overdue', async () => {
     await signIn(); await choose()
     const fb = (await accounts()).find(a => a.platform === 'facebook')!.id
-    const post = (at: string) => call('human', 'save_post', { p: { brand_id: brand, title: '', base_text: 'x', link_url: null, media_ids: [], action: 'approve', targets: [{ account_id: fb, final_text: 'x', scheduled_at: at }] } })
+    const post = (at: string) => call('human', 'save_post', { p: { brand_id: brand, title: '', base_text: 'x', link_url: null, action: 'approve', targets: [{ account_id: fb, final_text: 'x', scheduled_at: at }] } })
     const late = await post(new Date().toISOString()), later = await post('2030-01-01T10:00:00Z')
     await db.q('alter table post_targets disable trigger user')
     await db.q(`update post_targets set scheduled_at = now() - interval '2 days' where post_id = $1`, [late])
     await db.q('alter table post_targets enable trigger user')
     await call('service', 'account_needs_reconnect', { p_account: fb })
-    expect(await call('service', 'claim_publish')).toBeNull()
+    expect(await call('service', 'claim_publish', { p_private_files: true })).toBeNull()
 
     fake.state.pages[0].name = 'New name'
     await signIn()
@@ -115,7 +115,7 @@ describe('connecting Facebook and Instagram', () => {
   it('does not move an account with posts to another brand', async () => {
     await signIn(); await choose()
     const fb = (await accounts())[0].id
-    await call('human', 'save_post', { p: { brand_id: brand, title: '', base_text: 'x', link_url: null, media_ids: [], action: 'draft', targets: [{ account_id: fb, final_text: 'x', scheduled_at: null }] } })
+    await call('human', 'save_post', { p: { brand_id: brand, title: '', base_text: 'x', link_url: null, action: 'draft', targets: [{ account_id: fb, final_text: 'x', scheduled_at: null }] } })
     const other = (await as(db, 'human', `insert into brands (name) values ('Other') returning id`))[0].id
     await signIn()
     await expect(choose(a => a.platform === 'facebook', other)).rejects.toThrow(/under the brand Shop/)

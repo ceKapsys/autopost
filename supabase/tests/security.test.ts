@@ -1,3 +1,4 @@
+import { MB, MEDIA_LIMITS } from '../functions/_shared/limits'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { type Actor, as, type Db, openDb, OWNER, STRANGER } from './db'
 
@@ -40,7 +41,7 @@ const newReply = async (who: Actor, source = 'human', rule: string | null = null
       values ($1, 'Inbox us', $2) returning id`, [comment, source]))[0].id
 
 describe('who can get in', () => {
-  const tables = ['app_settings', 'brands', 'accounts', 'schedule_slots', 'media', 'posts', 'post_media',
+  const tables = ['app_settings', 'brands', 'accounts', 'schedule_slots', 'media', 'posts', 'version_media',
     'post_targets', 'faq_rules', 'comments', 'reply_drafts', 'audit_log', 'comment_sync']
 
   it('has row-level security on every table', async () => {
@@ -139,11 +140,23 @@ describe('post approval', () => {
     expect((await db.q('select approved_by from post_targets where id = $1', [target]))[0].approved_by).toBeNull()
   })
 
-  it('returns to pending approval when alt text changes', async () => {
+  it('returns to pending approval when a description changes, and not when the file is described for another post', async () => {
     const id = await addMedia()
     await submit(); await approve()
     await as(db, 'human', `update media set alt_text = 'New' where id = $1`, [id])
+    expect(await status()).toBe('approved')
+    expect(await db.q('select alt_text from version_media')).toEqual([{ alt_text: '' }]) // so nothing unseen goes out
+    await addMedia(id, 'New')
     expect(await status()).toBe('pending_approval')
+  })
+
+  it.each(['human', 'claude', 'service', 'stranger', 'anon'] as Actor[])('lets %s change the photos of a version only through the functions', async who => {
+    const id = await addMedia()
+    await submit(); await approve()
+    for (const sql of [`insert into version_media (version_id, media_id, position) values ('${target}', '${id}', 1)`,
+      `update version_media set alt_text = 'x'`, 'delete from version_media', `select private.set_version_media('${target}', '[]')`]) {
+      await expect(as(db, who, sql), sql).rejects.toThrow(/permission denied/)
+    }
   })
 
   it('locks content once publishing starts', async () => {
@@ -179,12 +192,35 @@ describe('post approval', () => {
   })
 })
 
-async function addMedia(): Promise<string> {
-  const id = (await as(db, 'human', `insert into media (brand_id, storage_path, mime_type, size_bytes)
+async function addMedia(known?: string, alt_text?: string): Promise<string> {
+  const id = known ?? (await as(db, 'human', `insert into media (brand_id, storage_path, mime_type, size_bytes)
     values ($1, gen_random_uuid() || '/' || gen_random_uuid() || '.jpg', 'image/jpeg', 1000) returning id`, [brand]))[0].id
-  await as(db, 'human', 'insert into post_media (post_id, media_id) values ($1, $2)', [post, id])
+  await db.q('select private.set_version_media($1, $2::jsonb)', [target, JSON.stringify([{ media_id: id, alt_text }])])
   return id
 }
+
+describe('files', () => {
+  it('are private, and take only the types the platforms know', async () => {
+    const buckets = await db.q('select id, public, file_size_limit, allowed_mime_types from storage.buckets order by id')
+    expect(buckets.map(b => ({ ...b, file_size_limit: Number(b.file_size_limit) }))).toEqual([
+      { id: 'inbox', public: false, file_size_limit: 50 * MB, allowed_mime_types: ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime'] },
+      { id: 'media', public: false, file_size_limit: 50 * MB, allowed_mime_types: ['image/jpeg', 'video/mp4', 'video/quicktime'] }])
+  })
+
+  it('from the dashboard are always marked as the owner\'s, and cannot skip the checks', async () => {
+    const add = (columns: string, values: string) => as(db, 'human', `insert into media (brand_id, storage_path, mime_type, size_bytes${columns})
+      values ($1, gen_random_uuid() || '/' || gen_random_uuid() || '.jpg', 'image/jpeg', 1000${values}) returning created_by, source, status`, [brand])
+    expect(await add('', '')).toEqual([{ created_by: 'human', source: 'dashboard', status: 'ready' }])
+    for (const [c, v] of [[', created_by', `, 'claude'`], [', status', `, 'pending'`], [', source', `, 'url'`], [', sha256', `, repeat('a', 64)`]]) await expect(add(c, v), c).rejects.toThrow(/permission denied/)
+    await expect(as(db, 'human', `insert into media (brand_id, storage_path, mime_type, size_bytes) values ($1, '../secret.jpg', 'image/jpeg', 1)`, [brand])).rejects.toThrow(/storage_path/)
+    await expect(as(db, 'human', `insert into media (brand_id, mime_type, size_bytes) values ($1, 'image/jpeg', 1)`, [brand])).rejects.toThrow(/media_ready/)
+  })
+
+  it('have the same limits in the database and in the code', async () => {
+    const [row] = await db.q('select * from private.limits()')
+    expect(Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Number(v)]))).toEqual(MEDIA_LIMITS)
+  })
+})
 
 describe('reply approval', () => {
   const replyStatus = async (id: string) => (await db.q('select status from reply_drafts where id = $1', [id]))[0].status

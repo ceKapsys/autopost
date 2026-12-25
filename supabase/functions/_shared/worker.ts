@@ -12,7 +12,7 @@ export async function runWorker(db: Backend, pick: Pick, budgetMs = 60_000) {
   const count = (k: string) => { done[k] = (done[k] ?? 0) + 1 }
 
   while (Date.now() < stopAt) {
-    const job = await db.rpc<Job | null>('claim_publish')
+    const job = await db.rpc<Job | null>('claim_publish', { p_private_files: true })
     if (!job) break
     count(await publishOne(db, pick, job))
   }
@@ -36,13 +36,11 @@ export async function runWorker(db: Backend, pick: Pick, budgetMs = 60_000) {
     }
   }
   if (Date.now() < stopAt) {
-    // What Claude sent: files that were converted since, and files that were never used.
-    const old = await db.rpc<{ ids: string[]; inbox: string[]; media: string[] }>('list_old_uploads')
-    if (old.ids.length) {
-      if (old.inbox.length) await db.deleteFiles(old.inbox, 'inbox')
-      if (old.media.length) await db.deleteFiles(old.media)
-      await db.rpc('uploads_deleted', { p_ids: old.ids })
-      done.uploads_cleared = old.ids.length
+    // What Claude sent, once it was checked, refused or left too long.
+    const names = await db.rpc<string[]>('list_inbox_leftovers')
+    if (names.length) {
+      await db.deleteFiles(names, 'inbox')
+      done.inbox_cleared = names.length
     }
   }
   return done
