@@ -50,8 +50,8 @@ The dashboard itself will say "Not connected to a database yet". That is expecte
 1. Go to <https://developers.facebook.com/apps/creation/>. Register as a developer if asked.
 2. **App details**: use a name without "Facebook", "FB", "Insta" or similar words, plus your email.
 3. **Use cases**: choose exactly two, **Manage everything on your Page** and **Manage messaging & content on
-   Instagram**. Choose none about ads or catalogs. Meta says a use case cannot be removed once added, so if you added
-   others, make a new app.
+   Instagram**. Choose none about ads or catalogs: ads do not need this app (see [ADS_SETUP.md](ADS_SETUP.md)). Meta
+   says a use case cannot be removed once added, so if you added others, make a new app.
 4. **Business**: connect the business portfolio that holds your Page and Instagram account. If you have none,
    choose **I don't want to connect a business portfolio yet**. With several portfolios, choose your main business.
 5. Finish, then choose **Go to dashboard**.

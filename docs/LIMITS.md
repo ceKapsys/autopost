@@ -123,6 +123,16 @@ professional accounts only.
 | TikTok | Not acceptable: "A utility tool to help upload contents to the account(s) you or your team manages" | [Sharing guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines) | Rules out this tool |
 | TikTok | "Apps must not be for private or personal use"; until an audit, posts are private | [App review](https://developers.tiktok.com/doc/app-review-guidelines), [Get started](https://developers.tiktok.com/doc/content-posting-api-get-started) | Post by hand in the TikTok app |
 
+## Ads
+
+Checked 25 December 2026. Not part of PostPilot: see [ADS_SETUP.md](ADS_SETUP.md).
+
+| Fact | Source | Effect |
+|---|---|---|
+| Meta's ads connector works in Claude "without creating a Meta app" | [Help](https://www.facebook.com/business/help/1456422242197840) | Use it instead of building ads into PostPilot |
+| New work is saved as a draft for review, and Meta enforces blocks and budget ceilings per ad account | Same page | Approval and limits do not depend on Claude |
+| The free tier for ads in your own app is "For development only. Not for production apps running for live advertisers"; the next tier needs App Review | [Authorization](https://developers.facebook.com/documentation/ads-commerce/marketing-api/get-started/authorization) | A second reason not to build it |
+
 ## Claude
 
 | Fact | Status | Source | Effect |
