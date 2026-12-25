@@ -1,3 +1,5 @@
+import { Send } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { run, supabase } from './lib/supabase'
 import type { Target } from './lib/types'
 import { useAction } from './lib/useAction'
@@ -14,8 +16,8 @@ export function PostNow({ target: t, reload }: { target: Target; reload: () => P
   })
   return (
     <>
-      <button className="btn btn-primary" disabled={busy} onClick={() => void press()}>{busy ? 'Posting…' : 'Post now'}</button>
-      {t.pressed_at && !busy && <p className="text-sm text-muted">You pressed Post now, but it is not out yet. It goes out within about a minute.</p>}
+      <Button disabled={busy} onClick={() => void press()}><Send aria-hidden />{busy ? 'Posting…' : 'Post now'}</Button>
+      {t.pressed_at && !busy && <p className="text-sm text-muted-foreground">You pressed Post now, but it is not out yet. It goes out within about a minute.</p>}
       {error && <ErrorNote text={error} />}
     </>
   )

@@ -25,14 +25,14 @@ export const TARGET_COLUMNS = `id, post_id, account_id, final_text, scheduled_at
   posts!inner(title, link_url, created_by, post_media(position, media(id, storage_path, mime_type, alt_text, removed_at)))`
 
 export const STATUS: Record<Status, { label: string; style: string }> = {
-  draft: { label: 'Draft', style: 'bg-page text-muted' },
+  draft: { label: 'Draft', style: 'bg-ink/[0.06] text-muted-foreground' },
   pending_approval: { label: 'Needs approval', style: 'bg-wait-soft text-wait' },
-  approved: { label: 'Approved', style: 'bg-brand-soft text-brand' },
-  publishing: { label: 'Publishing', style: 'bg-brand-soft text-brand' },
-  published: { label: 'Published', style: 'bg-brand text-white' },
+  approved: { label: 'Approved', style: 'bg-stamp-soft text-primary' },
+  publishing: { label: 'Publishing', style: 'bg-stamp-soft text-primary' },
+  published: { label: 'Published', style: 'bg-primary text-primary-foreground' },
   failed: { label: 'Failed', style: 'bg-stop-soft text-stop' },
   needs_check: { label: 'Check needed', style: 'bg-stop-soft text-stop' },
-  cancelled: { label: 'Cancelled', style: 'bg-page text-muted line-through' },
+  cancelled: { label: 'Cancelled', style: 'bg-ink/[0.06] text-muted-foreground line-through' },
 }
 export const LOCKED: Status[] = ['publishing', 'published', 'needs_check']
 export const media = (t: Target) =>

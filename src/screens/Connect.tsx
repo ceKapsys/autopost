@@ -1,10 +1,13 @@
 import { useEffect, useRef } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Button } from '@/components/ui/button'
+import { NativeSelect } from '@/components/ui/native-select'
+import { PlatformMark } from '@/components/PlatformMark'
 import { askConnect, go, run, supabase } from '../lib/supabase'
 import { PLATFORM, type Platform } from '../lib/types'
 import { useAction } from '../lib/useAction'
 import { useLoad } from '../lib/useLoad'
-import { Empty, ErrorNote, Loaded, Page } from '../ui'
+import { Empty, ErrorNote, Loaded, Note, Page } from '../ui'
 
 type Found = { id: string; platform: Platform; name: string; brand_id: string | null }
 
@@ -13,9 +16,9 @@ export function ConnectButton({ provider, label, main }: { provider: 'meta' | 'l
   const { busy, error, act } = useAction()
   return (
     <>
-      <button className={`btn ${main ? 'btn-primary' : ''}`} disabled={busy} onClick={() => void act(async () => {
+      <Button variant={main ? 'default' : 'outline'} disabled={busy} onClick={() => void act(async () => {
         go((await askConnect<{ url: string }>({ action: 'start', provider, redirect: `${window.location.origin}/connect` })).url)
-      })}>{busy ? 'Opening…' : label}</button>
+      })}>{busy ? 'Opening…' : label}</Button>
       {error && <div className="w-full"><ErrorNote text={error} /></div>}
     </>
   )
@@ -53,11 +56,11 @@ export function Connect() {
   })
 
   return (
-    <Page title="Connect accounts">
+    <Page title="Connect accounts" width="max-w-2xl">
       {load.error ? (
         <>
           <ErrorNote text={load.error} />
-          <Link className="btn" to="/settings">Back to Settings</Link>
+          <Button asChild variant="outline"><Link to="/settings">Back to Settings</Link></Button>
         </>
       ) : <Loaded load={load}>{d => <Choose {...d} />}</Loaded>}
     </Page>
@@ -71,7 +74,7 @@ function Choose({ found, brands, missing }: { found: Found[]; brands: { id: stri
     return (
       <Empty title="No accounts found">
         <p>On Facebook, choose the Pages and Instagram accounts when it asks which ones to allow. You need full control of the Page.</p>
-        <Link className="btn mt-3" to="/settings">Back to Settings</Link>
+        <Button asChild variant="outline" className="mt-4"><Link to="/settings">Back to Settings</Link></Button>
       </Empty>
     )
   }
@@ -84,24 +87,29 @@ function Choose({ found, brands, missing }: { found: Found[]; brands: { id: stri
   return (
     <form className="space-y-4" onSubmit={e => { e.preventDefault(); void save(new FormData(e.currentTarget)) }}>
       {missing.length > 0 && (
-        <div role="alert" className="rounded-xl bg-wait-soft p-4 text-wait">
+        <Note role="alert">
           <p className="font-medium">You did not allow everything. Without it, this will not work:</p>
           <ul className="list-disc pl-5">{missing.map(m => <li key={m}>{ALLOWED[m] ?? m}</li>)}</ul>
-        </div>
+        </Note>
       )}
       <p>Choose the brand each account belongs to. Accounts you leave out are not connected.</p>
-      {found.map(a => (
-        <label key={a.id} className="card block space-y-2">
-          <span className="block font-medium break-words">{a.name}</span>
-          <span className="block text-sm text-muted">{PLATFORM[a.platform]}{a.brand_id && ' · already used here'}</span>
-          <select className="field" name={a.id} defaultValue={a.brand_id ?? ''}>
-            <option value="">Do not connect</option>
-            {brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-        </label>
-      ))}
+      <div className="sheet divide-y">
+        {found.map(a => (
+          <label key={a.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 p-4 md:px-5">
+            <PlatformMark platform={a.platform} className="size-5" />
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium break-words">{a.name}</span>
+              <span className="block text-sm text-muted-foreground">{PLATFORM[a.platform]}{a.brand_id && ', already used here'}</span>
+            </span>
+            <NativeSelect wrapperClassName="md:w-64" name={a.id} defaultValue={a.brand_id ?? ''}>
+              <option value="">Do not connect</option>
+              {brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </NativeSelect>
+          </label>
+        ))}
+      </div>
       {error && <ErrorNote text={error} />}
-      <button className="btn btn-primary" disabled={busy}>{busy ? 'Connecting…' : 'Connect'}</button>
+      <Button disabled={busy}>{busy ? 'Connecting…' : 'Connect'}</Button>
     </form>
   )
 }

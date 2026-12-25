@@ -88,6 +88,19 @@ go straight into Supabase Vault, encrypted, and only the workers can read them. 
 backups never see one. The adapters are in `supabase/functions/_shared`: `facebook.ts`, `instagram.ts`, `linkedin.ts`.
 `supabase/tests/fake.ts` stands in for both platforms in the tests, and answers as their documentation describes.
 
+## How the dashboard is put together
+
+It is made for a computer first: the menu is on the left, posts and replies wait side by side, and a post is written next to
+its preview. On a phone the menu moves to the bottom and everything runs in one column.
+
+- `src/components/ui` holds [shadcn/ui](https://ui.shadcn.com) components, `src/components/motion` holds
+  [Motion Brew](https://motion-brew.com) components. Both are MIT-licensed copies that belong to this project now; the
+  changes are noted at the top of each Motion Brew file.
+- All colours, corners and the card shadow are set at the top of `src/index.css`.
+- `src/components/Postmark.tsx` is the round mark on every post. It shows when the post goes out and how far it has come:
+  dashed waits for you, a double ring is approved, filled is published, red needs a look.
+- Movement is switched off for people whose device asks for less of it.
+
 ## Public pages
 
 `privacy.html`, `terms.html` and `data-deletion.html` are plain files served at `/privacy`, `/terms` and `/data-deletion`.

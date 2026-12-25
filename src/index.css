@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import 'tw-animate-css';
 @import '@fontsource/hind-siliguri/bengali-400.css';
 @import '@fontsource/hind-siliguri/bengali-500.css';
 @import '@fontsource/hind-siliguri/bengali-600.css';
@@ -6,45 +7,109 @@
 @import '@fontsource/hind-siliguri/latin-500.css';
 @import '@fontsource/hind-siliguri/latin-600.css';
 
-@theme {
+/* There is no dark version. Without this line a dark phone would turn parts of the ready-made components dark. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* A posting desk: paper, sheets on it, ink, and the green of the stamp. */
+:root {
+  --paper: #f5f6f2;
+  --sheet: #ffffff;
+  --ink: #1a211b;
+  --ink-soft: #5a645a;
+  --stamp: #14532d;
+  --stamp-soft: #e3efe5;
+  --wait: #7a4b00;
+  --wait-soft: #fdf1d8;
+  --stop: #a61b1b;
+  --stop-soft: #fdeceb;
+
+  /* Cards are flat: a thin edge and no shadow. For a soft shadow, use the two values on the right. */
+  --card-edge: rgb(26 33 27 / 0.12); /* rgb(26 33 27 / 0.05) */
+  --card-shadow: 0 0 #0000; /* 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px -16px rgb(0 0 0 / 0.18) */
+
+  --radius: 0.625rem;
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: var(--sheet);
+  --card-foreground: var(--ink);
+  --popover: var(--sheet);
+  --popover-foreground: var(--ink);
+  --primary: var(--stamp);
+  --primary-foreground: #ffffff;
+  --secondary: rgb(26 33 27 / 0.06);
+  --secondary-foreground: var(--ink);
+  --muted: rgb(26 33 27 / 0.04);
+  --muted-foreground: var(--ink-soft);
+  --accent: rgb(26 33 27 / 0.05);
+  --accent-foreground: var(--ink);
+  --destructive: var(--stop);
+  --border: rgb(26 33 27 / 0.12);
+  --input: rgb(26 33 27 / 0.24);
+  --ring: var(--stamp);
+}
+
+@theme inline {
   --font-sans: 'Hind Siliguri', system-ui, sans-serif;
-  --color-page: #f6f7f4;
-  --color-card: #ffffff;
-  --color-line: #dfe3da;
-  --color-ink: #1b211b;
-  --color-muted: #5a645a;
-  --color-brand: #14532d;
-  --color-brand-soft: #e3efe5;
-  --color-stop: #a61b1b;
-  --color-stop-soft: #fdeceb;
-  --color-wait: #7a4b00;
-  --color-wait-soft: #fdf1d8;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 6px);
+  --shadow-card: var(--card-shadow);
+  --shadow-xs: 0 0 #0000;
+  --color-ink: var(--ink);
+  --color-stamp-soft: var(--stamp-soft);
+  --color-wait: var(--wait);
+  --color-wait-soft: var(--wait-soft);
+  --color-stop: var(--stop);
+  --color-stop-soft: var(--stop-soft);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
 }
 
-body {
-  background: var(--color-page);
-  color: var(--color-ink);
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    @apply bg-background text-[15px] text-foreground;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
 }
 
-:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
-}
-
-@layer components {
-  .btn {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line bg-card px-4 font-medium disabled:opacity-50;
-  }
-  .btn-primary {
-    @apply border-brand bg-brand text-white;
-  }
-  .btn-stop {
-    @apply border-stop bg-card text-stop;
-  }
-  .field {
-    @apply block min-h-11 w-full rounded-lg border border-line bg-card px-3 py-2;
-  }
-  .card {
-    @apply rounded-xl border border-line bg-card p-4;
-  }
+@utility sheet {
+  @apply rounded-2xl border border-(--card-edge) bg-card shadow-card;
 }

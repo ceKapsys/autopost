@@ -1,19 +1,30 @@
-import { type FormEvent } from 'react'
+import { cn } from 'cn'
+import { ArrowLeft, Flag, RefreshCw, TriangleAlert } from 'lucide-react'
+import { type FormEvent, type ReactNode, useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { PillTabs } from '@/components/motion/pill-tabs'
+import { PlatformMark } from '@/components/PlatformMark'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { BrandScope, useBrand } from '../Brand'
-import { CATEGORIES, CommentCard, cardKey, loadComments } from '../CommentCard'
+import { CATEGORIES, type Comment, CommentCard, cardKey, draftOf, Initial, loadComments } from '../CommentCard'
 import { run, supabase } from '../lib/supabase'
 import { formatInZone } from '../lib/time'
 import type { Account } from '../lib/types'
 import { useAction } from '../lib/useAction'
 import { useLoad } from '../lib/useLoad'
+import { useMedia } from '../lib/useMedia'
 import { Empty, ErrorNote, Loaded, Page } from '../ui'
 
 const SHOW = { open: 'To answer', flagged: 'Flagged', problems: 'Problems', done: 'Done' }
 type Show = keyof typeof SHOW
+type Watched = Account & { comment_sync: { synced_at: string | null; error: string | null } | null }
 
 export function Comments() {
-  return <Page title="Comments"><BrandScope><Inbox /></BrandScope></Page>
+  return <Page title="Comments" width="max-w-[1440px]"><BrandScope><Inbox /></BrandScope></Page>
 }
 
 function Inbox() {
@@ -21,33 +32,23 @@ function Inbox() {
   const show = (Object.keys(SHOW).includes(params.get('show') ?? '') ? params.get('show') : 'open') as Show
   const category = params.get('category') ?? ''
   const account = params.get('account') ?? ''
-  const set = (k: string, v: string) => setParams(p => { if (v) p.set(k, v); else p.delete(k); return p }, { replace: true })
+  const set = (k: string, v: string) => setParams(p => { p.delete('c'); if (v) p.set(k, v); else p.delete(k); return p }, { replace: true })
   const brand = useBrand()
   const accounts = useLoad(() => run(supabase.from('accounts').select('id, name, platform, status, is_test, comment_sync(synced_at, error)')
     .eq('brand_id', brand.id).neq('status', 'disconnected').neq('platform', 'linkedin').order('platform')
-    .overrideTypes<(Account & { comment_sync: { synced_at: string | null; error: string | null } | null })[], { merge: false }>()))
+    .overrideTypes<Watched[], { merge: false }>()))
 
   return (
     <>
-      <div className="flex rounded-lg border border-line bg-card" role="group" aria-label="Show">
-        {Object.entries(SHOW).map(([k, label]) => (
-          <button key={k} aria-pressed={show === k} onClick={() => set('show', k)}
-            className={`min-h-11 flex-1 px-1 text-sm font-medium first:rounded-l-lg last:rounded-r-lg sm:text-base ${show === k ? 'bg-brand text-white' : ''}`}>{label}</button>
-        ))}
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <select className="field" aria-label="Category filter" value={category} onChange={e => set('category', e.target.value)}>
-          <option value="">All kinds</option>
-          {Object.entries(CATEGORIES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-        </select>
-        <select className="field" aria-label="Account filter" value={account} onChange={e => set('account', e.target.value)}>
-          <option value="">All accounts</option>
-          {accounts.data?.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
+      <div className={cn('flex flex-wrap items-center gap-2', params.get('c') && 'max-lg:hidden')}>
+        <PillTabs label="Show" className="max-md:w-full [&>button]:max-md:flex-1" value={show} onValueChange={v => set('show', v)}
+          tabs={Object.entries(SHOW).map(([id, label]) => ({ id, label }))} />
+        <Filter label="Category filter" all="All kinds" value={category} onChange={v => set('category', v)} options={Object.entries(CATEGORIES)} />
+        <Filter label="Account filter" all="All accounts" value={account} onChange={v => set('account', v)} options={accounts.data?.map(a => [a.id, a.name]) ?? []} />
       </div>
       <List key={`${show} ${category} ${account}`} show={show} category={category} account={account}>
         {reload => (
-          <Loaded load={accounts}>
+          <Loaded load={accounts} lines={1}>
             {list => <Collect accounts={list} reload={async () => { await Promise.all([accounts.reload(), reload()]) }} />}
           </Loaded>
         )}
@@ -56,10 +57,27 @@ function Inbox() {
   )
 }
 
+function Filter({ label, all, value, onChange, options }: { label: string; all: string; value: string; onChange: (v: string) => void; options: [string, string][] }) {
+  return (
+    <Select value={value || 'all'} onValueChange={v => onChange(v === 'all' ? '' : v)}>
+      <SelectTrigger aria-label={label} className="max-w-60 min-w-0 max-md:flex-1"><SelectValue /></SelectTrigger>
+      <SelectContent position="popper">
+        <SelectItem value="all">{all}</SelectItem>
+        {options.map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  )
+}
+
+/** The comments on the left and the open one on the right. On a phone, one after the other. */
 function List({ show, category, account, children }: {
-  show: Show; category: string; account: string; children: (reload: () => Promise<void>) => React.ReactNode
+  show: Show; category: string; account: string; children: (reload: () => Promise<void>) => ReactNode
 }) {
   const brand = useBrand()
+  const narrow = useMedia('(max-width: 1023px)')
+  const [params, setParams] = useSearchParams()
+  const open = params.get('c')
+  const pick = (id?: string) => setParams(p => { if (id) p.set('c', id); else p.delete('c'); return p }, { replace: true })
   const load = useLoad(() => loadComments(q => {
     let f = q.eq('accounts.brand_id', brand.id)
     if (show === 'open') f = f.in('status', ['new', 'drafted'])
@@ -70,21 +88,66 @@ function List({ show, category, account, children }: {
     if (account) f = f.eq('account_id', account)
     return f
   }, show === 'problems'))
+  const items = load.data ?? []
+  // When the open comment is answered and leaves the list, the next one takes its place.
+  const [spot, setSpot] = useState(0)
+  const current = items.find(c => c.id === open) ?? (narrow ? undefined : items[Math.min(spot, items.length - 1)])
+
+  if (narrow && current) {
+    return (
+      <>
+        <Button variant="ghost" className="-ml-2" onClick={() => pick()}><ArrowLeft aria-hidden />All comments</Button>
+        <CommentCard key={cardKey(current)} comment={current} reload={load.reload} />
+      </>
+    )
+  }
   return (
-    <>
-      {children(load.reload)}
-      <Loaded load={load}>
-        {items => items.length
-          ? items.map(c => <CommentCard key={cardKey(c)} comment={c} reload={load.reload} />)
-          : <Empty title={show === 'open' ? 'Nothing to answer' : 'Nothing here'} />}
-      </Loaded>
-    </>
+    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(320px,2fr)_minmax(0,3fr)]">
+      <div className="space-y-4">
+        <Loaded load={load}>
+          {list => list.length ? (
+            <ul className="sheet divide-y overflow-hidden lg:max-h-[calc(100dvh-17rem)] lg:overflow-y-auto">
+              {list.map((c, i) => (
+                <li key={c.id}><Row comment={c} zone={brand.timezone} chosen={!narrow && c.id === current?.id} pick={() => { setSpot(i); pick(c.id) }} /></li>
+              ))}
+            </ul>
+          ) : <Empty title={show === 'open' ? 'Nothing to answer' : 'Nothing here'} />}
+        </Loaded>
+        {children(load.reload)}
+      </div>
+      <div className="lg:sticky lg:top-22">
+        {current && <CommentCard key={cardKey(current)} comment={current} reload={load.reload} />}
+      </div>
+    </div>
   )
 }
 
-function Collect({ accounts, reload }: {
-  accounts: (Account & { comment_sync: { synced_at: string | null; error: string | null } | null })[]; reload: () => Promise<void>
-}) {
+function Row({ comment: c, zone, chosen, pick }: { comment: Comment; zone: string; chosen: boolean; pick: () => void }) {
+  const draft = draftOf(c)
+  const alarm = ['complaint', 'sensitive'].includes(c.category)
+  return (
+    <button aria-current={chosen || undefined} onClick={pick}
+      className={cn('flex w-full cursor-pointer gap-3 px-4 py-3.5 text-left transition-colors focus-visible:-outline-offset-2', chosen ? 'bg-stamp-soft' : 'hover:bg-muted')}>
+      <Initial name={c.author_name} className={cn('size-9 text-sm', chosen && 'bg-card')} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2">
+          <span className="truncate font-semibold">{c.author_name || 'Name not given'}</span>
+          <span className="ml-auto shrink-0 text-[13px] text-muted-foreground tabular-nums">{formatInZone(c.commented_at, zone).split(' ').slice(1).join(' ')}</span>
+        </span>
+        <span className="line-clamp-2 break-words">{c.text || 'No text, only a picture or sticker'}</span>
+        <span className="mt-1 flex items-center gap-1.5 text-[13px] text-muted-foreground">
+          <PlatformMark platform={c.accounts.platform} className="size-3.5" />
+          <span className={cn(alarm && 'font-medium text-stop')}>{CATEGORIES[c.category as keyof typeof CATEGORIES]}</span>
+          {c.status === 'flagged' && <span className="flex items-center gap-1 text-stop"><Flag className="size-3.5" aria-hidden />Flagged</span>}
+          {draft?.status === 'pending_approval' && <span className="text-wait">· Reply drafted</span>}
+          {draft && ['failed', 'needs_check'].includes(draft.status) && <span className="flex items-center gap-1 text-stop"><TriangleAlert className="size-3.5" aria-hidden />{draft.status === 'failed' ? 'Not sent' : 'Not confirmed'}</span>}
+        </span>
+      </span>
+    </button>
+  )
+}
+
+function Collect({ accounts, reload }: { accounts: Watched[]; reload: () => Promise<void> }) {
   const { timezone } = useBrand()
   const { busy, error, act } = useAction()
   const tests = accounts.filter(a => a.is_test)
@@ -106,22 +169,22 @@ function Collect({ accounts, reload }: {
 
   if (!accounts.length) return null
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted">{last ? `Last checked ${formatInZone(last, timezone)}` : 'Not checked yet'}. Checked every 10 minutes.</p>
-        <button className="btn" disabled={busy} onClick={() => void check()}>{busy ? 'Working…' : 'Check now'}</button>
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">{last ? `Last checked ${formatInZone(last, timezone)}` : 'Not checked yet'}. Checked every 10 minutes.</p>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void check()}><RefreshCw className={cn(busy && 'animate-spin motion-reduce:animate-none')} aria-hidden />{busy ? 'Working…' : 'Check now'}</Button>
       </div>
       {accounts.filter(a => a.comment_sync?.error).map(a => <ErrorNote key={a.id} text={`${a.name}: ${a.comment_sync!.error}`} />)}
       {error && <ErrorNote text={error} />}
       {tests.length > 0 && (
-        <details className="card">
-          <summary className="min-h-6 cursor-pointer font-medium">Try it with a test comment</summary>
+        <details className="sheet p-4">
+          <summary className="cursor-pointer font-medium">Try it with a test comment</summary>
           <form className="mt-3 space-y-2" onSubmit={addTest}>
-            <select className="field" name="account" aria-label="Test account">{tests.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
-            <input className="field" name="author" aria-label="Name" placeholder="Name, for example Rina" maxLength={100} />
-            <textarea className="field" name="text" aria-label="Comment text" placeholder="দাম কত?" rows={2} required maxLength={2000} />
-            <button className="btn" disabled={busy}>Add test comment</button>
-            <p className="text-sm text-muted">It appears after the next check.</p>
+            <NativeSelect name="account" aria-label="Test account">{tests.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</NativeSelect>
+            <Input name="author" aria-label="Name" placeholder="Name, for example Rina" maxLength={100} />
+            <Textarea name="text" aria-label="Comment text" placeholder="দাম কত?" rows={2} required maxLength={2000} />
+            <Button variant="outline" disabled={busy}>Add test comment</Button>
+            <p className="text-sm text-muted-foreground">It appears after the next check.</p>
           </form>
         </details>
       )}

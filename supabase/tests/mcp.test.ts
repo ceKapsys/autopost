@@ -378,7 +378,8 @@ describe('photos and videos', () => {
       versions: [{ status: 'pending_approval', still_needs: null }] } })
     const [m] = await media()
     expect(r.post.photos_and_videos[0].link).toBe(`https://project.example.test/storage/v1/object/public/media/${m.storage_path}`)
-    expect(m).toMatchObject({ mime_type: 'image/jpeg', delete_after: null, size_bytes: stored.get(`media/${m.storage_path}`)!.length })
+    // A real Postgres hands out a bigint as text.
+    expect({ ...m, size_bytes: Number(m.size_bytes) }).toMatchObject({ mime_type: 'image/jpeg', delete_after: null, size_bytes: stored.get(`media/${m.storage_path}`)!.length })
     expect(await codecs.decode('jpeg', stored.get(`media/${m.storage_path}`)!)).toMatchObject({ width: 1440, height: 1080 })
     expect((await db.q(`select actor_kind from audit_log where object_type = 'media' and object_id = $1`, [m.id]))[0].actor_kind).toBe('claude')
   })
@@ -447,7 +448,7 @@ describe('photos and videos', () => {
   it('stop at 10 for a post, and when the free storage is nearly full', async () => {
     await db.q(`insert into storage.objects (bucket_id, name, metadata) values ('media', 'x', '{"size": 900000000}')`)
     expect(await refused('add_media', { post_id: post.post_id, url: PHOTO })).toMatch(/nearly full/)
-    await db.q(`delete from storage.objects where name = 'x'`)
+    await db.q(`update storage.objects set metadata = '{"size": 1}' where name = 'x'`)
     for (let i = 0; i < 10; i++) {
       web[`https://shop.example.com/${i}.png`] = web[PHOTO]
       await ok('add_media', { post_id: post.post_id, url: `https://shop.example.com/${i}.png` })
@@ -465,6 +466,8 @@ describe('photos and videos', () => {
     const all = `select bucket_id, name from storage.objects`
     expect(await as(db, 'claude', all)).toEqual([{ bucket_id: 'inbox', name: start.inbox_path }])
     expect(await as(db, 'human', `${all} where bucket_id = 'inbox'`)).toEqual([])
+    // Supabase refuses every direct delete unless this is on, as it is for its own Storage API. Then only our rule is left.
+    await db.q(`select set_config('storage.allow_delete_query', 'true', true)`)
     expect(await as(db, 'claude', `delete from storage.objects returning 1`)).toEqual([])
     expect(await as(db, 'claude', `update storage.objects set name = 'x' returning 1`)).toEqual([])
     await db.q(`update private.uploads set created_at = now() - interval '4 hours'`)
@@ -486,8 +489,12 @@ describe('approving and holding from a chat', () => {
     return raw('approve_post', { post_id: post.post_id, revision: now.revision, ...over })
   }
   const states = async () => (await targets()).map(t => t.status)
+  // The change log is never emptied, so a database used before still holds older lines.
+  let start: number
+  const logged = (where: string) => db.q(`select 1 from audit_log where id > $1 and ${where}`, [start])
   beforeEach(async () => {
     asked = []
+    start = (await db.q('select coalesce(max(id), 0) id from audit_log'))[0].id
     post = (await draft({ link_url: 'https://shop.example.com/offer', versions: [
       { account_id: fb, text: 'হ্যালো Facebook', time: (await slots())[0] }, { account_id: ig, text: 'Hello Instagram', time: (await slots(ig))[0] }] })).post
   })
@@ -499,7 +506,7 @@ describe('approving and holding from a chat', () => {
     for (const who of ['claude', 'stranger', 'anon', 'service'] as const) await expect(call(who, 'claude_approval', { p_on: true })).rejects.toThrow(/Not allowed|permission denied/)
     expect(await call('human', 'claude_approval')).toBe(false)
     expect(await turnOn()).toBe(true)
-    expect(await db.q(`select 1 from audit_log where object_type = 'claude_rights' and actor_kind = 'human'`)).toHaveLength(1)
+    expect(await logged(`object_type = 'claude_rights' and actor_kind = 'human'`)).toHaveLength(1)
   })
 
   it('shows the owner everything, and approves only what was shown', async () => {
@@ -512,7 +519,7 @@ describe('approving and holding from a chat', () => {
     const t = await targets()
     expect(t.find(x => x.account_id === fb)).toMatchObject({ status: 'approved', approved_by: OWNER })
     expect(t.find(x => x.account_id === ig)).toMatchObject({ status: 'pending_approval', approved_by: null })
-    expect(await db.q(`select 1 from audit_log where actor_kind = 'claude' and details -> 'status' ->> 'to' = 'approved'`)).toHaveLength(1)
+    expect(await logged(`actor_kind = 'claude' and details -> 'status' ->> 'to' = 'approved'`)).toHaveLength(1)
   })
 
   it.each([

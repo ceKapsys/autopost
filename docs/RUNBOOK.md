@@ -87,8 +87,9 @@ select vault.update_secret((select id from vault.secrets where name = 'worker_se
 Your public [data deletion page](../data-deletion.html) promises this within 30 days.
 
 1. Find one of their comments in **Comments**. Look under **Done** too.
-2. Open **This person asked to have their data deleted**, then **Delete their data**. This removes all their comments on
-   that platform, your replies as stored here, and their traces in the change log. They are not collected again.
+2. Press **⋯** next to the comment, then **Delete this person's data**, then keep **Hold to delete** pressed until it
+   fills. This removes all their comments on that platform, your replies as stored here, and their traces in the change
+   log. They are not collected again.
 3. If they also wrote on the other platform, do the same there.
 4. Make a new backup with `npm run backup`. Then delete older backup files, in both places you keep them: they still hold
    the old data. If you ever restore an older backup, delete the person's data again.
