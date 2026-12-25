@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { build } from 'vite'
 
 const jwt = (role: string) => `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ iss: 'supabase', role })).toString('base64url')}.c2ln`
@@ -18,7 +18,7 @@ const site = async () => {
   return r.output.map(f => f.code ?? String(f.source)).join('\n')
 }
 
-beforeEach(() => set({ VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '' })) // whatever .env.local says
+beforeEach(() => set({ VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '', VITE_LEGAL_NAME: '', VITE_LEGAL_EMAIL: '' })) // whatever .env.local says
 afterEach(() => vi.unstubAllEnvs())
 
 it('connects with what the Vercel integration sets, and publishes none of its secrets', async () => {
@@ -48,4 +48,27 @@ it('refuses to build with a secret key in a public place', async () => {
     await expect(site(), Object.keys(env)[0]).rejects.toThrow(/holds a secret key/)
     set(Object.fromEntries(Object.keys(env).map(k => [k, ''])))
   }
+})
+
+describe('the public pages', () => {
+  const page = async (name: string) => {
+    const r = await build({ logLevel: 'silent', build: { write: false } }) as { output: { fileName: string; source?: unknown }[] }
+    return String(r.output.find(f => f.fileName === name)!.source)
+  }
+
+  it.each([['privacy.html', 'Privacy Policy'], ['terms.html', 'Terms of Service'], ['data-deletion.html', 'Data Deletion'], ['legal.html', 'Policies']])(
+    '%s is complete without any setting, and needs no script', async (name, title) => {
+      const html = await page(name)
+      expect(html).toContain(`<h1>${title}</h1>`)
+      expect(html).not.toMatch(/%[A-Z_]+%|<script/)
+    })
+
+  it('names the owner and an address when they are set', async () => {
+    set({ VITE_LEGAL_NAME: 'Rahman & <Sons>', VITE_LEGAL_EMAIL: 'privacy@example.test' })
+    const html = await page('data-deletion.html')
+    expect(html).toContain('run by Rahman &#38; &#60;Sons&#62;.')
+    expect(html).toContain('<a href="mailto:privacy@example.test">privacy@example.test</a>')
+    set({ VITE_LEGAL_EMAIL: 'x"><script>' })
+    await expect(page('privacy.html')).rejects.toThrow(/plain email address/)
+  })
 })

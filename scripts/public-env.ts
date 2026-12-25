@@ -10,6 +10,18 @@ const isSecret = (value: string) =>
   value.startsWith('sb_secret_') ||
   (value.startsWith('eyJ') && !Buffer.from(value.split('.')[1] ?? '', 'base64url').toString().includes('"anon"'))
 
+/** Who the public pages say runs this, and how to reach them. Both are optional and shown to everyone. */
+export function legalText(env: Env, appName: string) {
+  const name = env.VITE_LEGAL_NAME?.trim() ?? '', email = env.VITE_LEGAL_EMAIL?.trim() ?? ''
+  if (email && !/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(email)) throw new Error('VITE_LEGAL_EMAIL must be one plain email address.')
+  return {
+    APP_NAME: appName,
+    LEGAL_NAME: name.replace(/[<>&"]/g, c => `&#${c.charCodeAt(0)};`) || 'its owner',
+    LEGAL_CONTACT: email ? `write to <a href="mailto:${email}">${email}</a>`
+      : 'send a private message to the Facebook Page or Instagram account you commented on',
+  }
+}
+
 /** The two values the browser may have. Refuses to continue when anything meant for the browser is a secret. */
 export function publicEnv(env: Env) {
   const first = (names: string[]) => names.map(n => env[n]?.trim()).find(Boolean) ?? ''

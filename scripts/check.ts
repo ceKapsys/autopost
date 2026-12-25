@@ -26,10 +26,12 @@ if (site) {
   })
   await check('Every screen address opens the dashboard', 'wrangler.jsonc or vercel.json is not in use.', async () =>
     (await (await get(`${site}/oauth/consent`)).text()).includes('id="root"'))
-  await check('The legal page is public', PROTECTION, async () => {
-    const r = await get(`${site}/legal.html`, { redirect: 'follow' }) // Cloudflare drops the ".html"
-    return r.status === 200 && new URL(r.url).origin === new URL(site).origin && !(await r.text()).includes('id="root"')
-  })
+  for (const [path, title] of [['privacy', 'Privacy Policy'], ['terms', 'Terms of Service'], ['data-deletion', 'Data Deletion']]) {
+    await check(`The page "${title}" is public`, PROTECTION, async () => {
+      const r = await get(`${site}/${path}`)
+      return r.status === 200 && (await r.text()).includes(`<h1>${title}</h1>`)
+    })
+  }
   await check('Security headers are on', 'vercel.json or public/_headers was not deployed.', async () => {
     const h = (await get(site)).headers
     return !!h.get('content-security-policy')?.includes("frame-ancestors 'none'") && h.get('x-content-type-options') === 'nosniff'
@@ -61,6 +63,10 @@ for (const worker of ['publish-worker', 'comments-sync', 'reply-worker']) {
     return r.status === 401 && (await r.text()) === 'Not allowed'
   })
 }
+await check('connect is deployed and refuses strangers', 'npx supabase functions deploy --no-verify-jwt', async () => {
+  const r = await api('/functions/v1/connect', { method: 'POST', body: '{"action":"start","provider":"meta"}' })
+  return r.status === 401 && (await r.text()).includes('Not allowed')
+})
 await check('The connector tells Claude where to sign in', 'npx supabase functions deploy --no-verify-jwt', async () => {
   const r = await get(`${url}/functions/v1/mcp`, { method: 'POST' })
   const meta = await (await get(`${url}/functions/v1/mcp/oauth-protected-resource`)).json() as { resource: string }

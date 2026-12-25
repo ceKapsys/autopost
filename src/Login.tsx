@@ -2,7 +2,7 @@ import { type FormEvent, useState } from 'react'
 import { APP_NAME } from './config'
 import { supabase } from './lib/supabase'
 import { message } from './lib/useLoad'
-import { ErrorNote } from './ui'
+import { ErrorNote, PolicyLinks } from './ui'
 
 export function Login() {
   const [busy, setBusy] = useState(false)
@@ -36,6 +36,7 @@ export function Login() {
         {error && <ErrorNote text={error} />}
         <button className="btn btn-primary w-full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
       </form>
+      <PolicyLinks />
     </main>
   )
 }
