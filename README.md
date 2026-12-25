@@ -82,6 +82,11 @@ pending approval. Disconnecting Claude in Settings works at once.
 input, through every database function a signed-in token can reach, and against the triggers with all other
 protections removed. A new database function fails that test until someone adds it there on purpose.
 
+## Deployment
+
+Every change on `main` is tested and then deployed by `.github/workflows/deploy.yml`. Setup is in step 7 of
+[docs/SETUP.md](docs/SETUP.md).
+
 ## Backups
 
 `npm run backup` signs in with the dashboard login and saves one consistent copy of the data, plus photos and videos
