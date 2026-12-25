@@ -46,7 +46,7 @@ console.log(`\nProject: ${url}`)
 await check('Sign-up is closed', 'SETUP.md step 4.1', async () =>
   ((await (await api('/auth/v1/settings')).json()) as { disable_signup: boolean }).disable_signup === true)
 for (const table of ['brands', 'posts', 'post_targets', 'comments', 'reply_drafts', 'audit_log']) {
-  await check(`A stranger cannot read ${table}`, 'Run "npx supabase db push".', async () => {
+  await check(`A stranger cannot read ${table}`, 'Run "npx supabase db push --remote".', async () => {
     const r = await api(`/rest/v1/${table}?select=*&limit=1`)
     return r.status === 401 || r.status === 403
   })

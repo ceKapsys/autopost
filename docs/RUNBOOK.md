@@ -122,7 +122,7 @@ npm install
 ```
 
 ```bash
-npx supabase db push
+npx supabase db push --remote
 ```
 
 ```bash

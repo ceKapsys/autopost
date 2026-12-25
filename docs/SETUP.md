@@ -25,10 +25,12 @@ npx supabase link
 ```
 
 ```bash
-npx supabase db push
+npx supabase db push --remote
 ```
 
 `login` opens your browser. `link` lets you pick the project; if a database password is requested, type it there.
+`--remote` is needed: without it, the last command looks for a database on your own computer. It names the project and
+lists seven files before it changes anything.
 
 ## 3. Allow your email address
 
@@ -73,6 +75,7 @@ npx supabase functions deploy --no-verify-jwt
 ```
 
 The flag lets the timer and Claude reach them. Each function then checks its caller itself and refuses strangers.
+If it asks for Docker, add `--use-api` to the end of the command.
 
 In **SQL Editor**, tell the timer where the workers are. Use your own project URL, with no slash at the end:
 
