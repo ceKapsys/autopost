@@ -1,4 +1,5 @@
 import type { Backend } from './backend.ts'
+import { lost } from './comments.ts'
 import { type Job, type Platform, PlatformError } from './platform.ts'
 
 type Outcome = 'published' | 'waiting' | 'temporary' | 'permanent' | 'unknown'
@@ -51,7 +52,9 @@ async function publishOne(db: Backend, pick: Pick, job: Job): Promise<string> {
   } catch (e) {
     // Nothing is public yet, so an unclear failure here is safe to retry.
     if (e instanceof PlatformError) {
-      return finish(e.kind === 'permanent' ? 'permanent' : 'temporary', { p_error: e.message })
+      const outcome = await finish(e.kind === 'permanent' || e.kind === 'reconnect' ? 'permanent' : 'temporary', { p_error: e.message })
+      await lost(db, job, e)
+      return outcome
     }
     return finish('temporary', { p_error: 'Could not reach the platform.' })
   }
@@ -64,8 +67,10 @@ async function publishOne(db: Backend, pick: Pick, job: Job): Promise<string> {
     postId = (await platform.publish(job)).postId
   } catch (e) {
     // Anything that is not a clear refusal may have been published.
-    if (e instanceof PlatformError) return finish(e.kind, { p_error: e.message })
-    return finish('unknown')
+    if (!(e instanceof PlatformError)) return finish('unknown')
+    const outcome = await finish(e.kind === 'reconnect' ? 'permanent' : e.kind, { p_error: e.message })
+    await lost(db, job, e)
+    return outcome
   }
   return finish('published', { p_post_id: postId })
 }

@@ -211,6 +211,21 @@ describe.skipIf(!local)('real stack', () => {
     expect((await api('/auth/v1/token?grant_type=password', null, { body: { email, password } })).status).toBe(200)
   })
 
+  it('starts connecting an account for the owner only', async () => {
+    const REDIRECT = 'https://dash.example.test/connect'
+    const start = (token: string | null) => api('/functions/v1/connect', token, { body: { action: 'start', provider: 'meta', redirect: REDIRECT } })
+    expect((await start(null)).status).toBe(401)
+    // This stack has no keys from Meta, so the function stops there and says what is missing.
+    expect(await start(owner)).toMatchObject({ status: 400, body: { error: expect.stringMatching(/META_APP_ID and META_APP_SECRET/) } })
+    // The step after that is the database's, reached here directly.
+    const ask = (token: string) => api('/rest/v1/rpc/start_connect', token, { body: { p_provider: 'meta', p_redirect: REDIRECT } })
+    expect(await ask(owner)).toMatchObject({ status: 200, body: expect.stringMatching(/^\w{40,}$/) })
+    expect((await ask(tokens!.access_token)).status).toBeGreaterThanOrEqual(400)
+    const finish = (token: string) => api('/functions/v1/connect', token, { body: { action: 'finish', state: 'made-up', code: 'x' } })
+    expect(await finish(owner)).toMatchObject({ status: 400, body: { error: expect.stringMatching(/already used or is too old/) } })
+    expect(await finish(tokens!.access_token)).toMatchObject({ status: 400, body: { error: 'Not allowed.' } })
+  })
+
   it('lets nobody register another app, or send the code elsewhere', async () => {
     const r = await api('/auth/v1/oauth/clients/register', null, { body: { client_name: 'x', redirect_uris: ['https://evil.test/cb'] } })
     expect(r.status).toBe(403)

@@ -25,6 +25,7 @@ beforeEach(async () => {
       return (fn === 'claim_expired_media' ? rows.map(r => r.r) : rows[0].r) as any
     },
     deleteFiles: async p => { deleted.push(...p) },
+    mediaUrl: p => `https://files.example.test/${p}`,
   }
   brand = (await as(db, 'human', `insert into brands (name) values ('Test') returning id`))[0].id
   fb = (await as(db, 'human', `select add_test_account($1, 'facebook') id`, [brand]))[0].id

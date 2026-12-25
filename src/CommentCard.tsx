@@ -138,6 +138,16 @@ export function CommentCard({ comment: c, reload }: { comment: Comment; reload: 
       )}
       {c.status === 'replied' && draft?.status !== 'sent' && <p className="text-sm text-muted">You answered this on the platform.</p>}
       {c.status === 'ignored' && <button className="btn" disabled={busy} onClick={() => void status('new')}>Reopen</button>}
+      <details className="text-sm">
+        <summary className="flex min-h-11 cursor-pointer items-center text-muted">This person asked to have their data deleted</summary>
+        <p>{c.author_name ? `Deletes every comment by ${c.author_name} on this platform` : 'The platform did not say who wrote this, so this deletes only this comment'},
+          with your replies as stored here and the traces in the change log. It cannot be undone. Nothing changes on the platform itself.</p>
+        <button className="btn btn-stop mt-2" disabled={busy} onClick={() => {
+          if (confirm(`Delete everything stored about ${c.author_name || 'this person'}? This cannot be undone.`)) {
+            void doThen(() => run(supabase.rpc('forget_person', { p_comment: c.id })))
+          }
+        }}>Delete their data</button>
+      </details>
       {error && <ErrorNote text={error} />}
     </article>
   )

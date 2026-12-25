@@ -1,12 +1,12 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({
   session: null as null | { user: { id: string } }, owner: true, paused: false, fail: '' as string,
   updates: [] as unknown[], rows: {} as Record<string, unknown[]>, calls: [] as unknown[],
-  usage: null as unknown, auth: null as unknown, grants: { data: [] as unknown, error: null as unknown },
+  usage: null as unknown, auth: null as unknown, connect: {} as unknown, found: [] as unknown, grants: { data: [] as unknown, error: null as unknown },
 }))
 
 vi.mock('./lib/supabase', async () => {
@@ -30,11 +30,19 @@ vi.mock('./lib/supabase', async () => {
     configured: true,
     connectorUrl: 'https://project.test/functions/v1/mcp',
     go: (to: string) => { state.calls.push(['go', to]) },
+    askConnect: async (body: { action: string }) => {
+      state.calls.push(['connect', body])
+      if (state.connect instanceof Error) throw state.connect
+      return state.connect
+    },
     run: async (p: any) => { const { data, error } = await p; if (error) throw new Error(error.message); return data },
     supabase: {
       from: query,
       rpc: async (fn: string, args?: unknown) => {
         if (fn === 'usage_report') return state.usage ? { data: state.usage, error: null } : { data: null, error: { message: 'No figures' } }
+        if (fn === 'list_found_accounts') return { data: state.found, error: null }
+        if (fn === 'free_slots') return { data: [], error: null }
+        if (fn === 'storage_used') return { data: 0, error: null }
         if (fn !== 'am_i_owner') state.calls.push([fn, args])
         return { data: fn === 'am_i_owner' ? state.owner : null, error: null }
       },
@@ -58,7 +66,7 @@ import { App } from './App'
 import { moveToDay } from './screens/Calendar'
 const open = (path = '/') => render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
 
-beforeEach(() => Object.assign(state, { session: { user: { id: 'u' } }, owner: true, paused: false, fail: '', updates: [], rows: {}, calls: [], usage: null, auth: null, grants: { data: [], error: null } }))
+beforeEach(() => Object.assign(state, { session: { user: { id: 'u' } }, owner: true, paused: false, fail: '', updates: [], rows: {}, calls: [], usage: null, auth: null, connect: {}, found: [], grants: { data: [], error: null } }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 it('asks for sign-in and explains a wrong password', async () => {
@@ -232,4 +240,88 @@ it('keeps restored posts out of bulk approval', async () => {
   await userEvent.click(await screen.findByLabelText('Select all that are ready'))
   expect(screen.getByText(note)).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Approve 2 selected' })).toBeTruthy()
+})
+
+const BRANDS = [{ id: 'b1', name: 'Shop', timezone: 'Asia/Dhaka', voice_notes: '' }, { id: 'b2', name: 'School', timezone: 'Asia/Dhaka', voice_notes: '' }]
+describe('connecting accounts', () => {
+  const FOUND = [{ id: 'f1', platform: 'facebook', name: 'My Page', brand_id: null }, { id: 'f2', platform: 'instagram', name: '@my.shop', brand_id: 'b2' }]
+
+  it('sends the owner to the platform, and says why when that is not possible', async () => {
+    state.rows.brands = BRANDS
+    state.connect = { url: 'https://www.facebook.com/x' }
+    open('/settings')
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect Facebook and Instagram' }))
+    expect(state.calls).toContainEqual(['connect', { action: 'start', provider: 'meta', redirect: `${window.location.origin}/connect` }])
+    expect(state.calls).toContainEqual(['go', 'https://www.facebook.com/x'])
+    state.connect = new Error('Not set up yet: add LINKEDIN_CLIENT_ID')
+    await userEvent.click(screen.getByRole('button', { name: 'Connect LinkedIn' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/LINKEDIN_CLIENT_ID/)
+  })
+
+  it('uses the answer once, and connects only what gets a brand', async () => {
+    state.rows.brands = BRANDS
+    state.found = FOUND
+    state.connect = { found: 2, missing: ['pages_manage_posts'] }
+    open('/connect?code=SECRET&state=s1')
+    const page = await screen.findByLabelText(/My Page/) as HTMLSelectElement
+    expect(state.calls).toEqual([['connect', { action: 'finish', code: 'SECRET', state: 's1' }]])
+    expect(screen.getByText('publish to your Pages')).toBeTruthy()
+    expect([page.value, (screen.getByLabelText(/@my\.shop/) as HTMLSelectElement).value]).toEqual(['', 'b2'])
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    expect(state.calls).toContainEqual(['connect_accounts', { p_choices: [{ id: 'f2', brand_id: 'b2' }] }])
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy()
+  })
+
+  it('says so when the owner cancelled, or when nothing was found', async () => {
+    open('/connect?error=access_denied&error_description=x&state=s1')
+    expect((await screen.findByRole('alert')).textContent).toMatch(/did not allow access/)
+    expect(state.calls).toEqual([])
+    cleanup()
+    open('/connect')
+    expect(await screen.findByText('No accounts found')).toBeTruthy()
+  })
+})
+
+const linkedin = (at: string, over = {}) => ({ ...waiting('9', null, 5), status: 'approved', scheduled_at: at, by_hand: true, pressed_at: null,
+  accounts: { id: 'l', name: 'Owner', platform: 'linkedin', brands: { id: 'b', name: 'B', timezone: 'Asia/Dhaka' } }, ...over })
+it('asks the owner to post on LinkedIn when it is time, and sends exactly what is on screen', async () => {
+  state.rows.post_targets = [linkedin('2026-01-01T10:00:00Z')]
+  open()
+  expect(await screen.findByRole('heading', { name: 'Time to post on LinkedIn' })).toBeTruthy()
+  expect(screen.queryByText(/^Late/)).toBeNull()
+  await userEvent.click(screen.getAllByRole('button', { name: 'Post now' })[0])
+  expect(state.calls).toEqual([['post_now', { p_target: '9', p_revision: 5 }]])
+  cleanup()
+  state.rows.post_targets = [linkedin('2099-01-01T10:00:00Z')]
+  open()
+  await screen.findByText('Nothing waiting')
+  expect(screen.queryByRole('heading', { name: 'Time to post on LinkedIn' })).toBeNull()
+})
+
+it('counts LinkedIn characters and says that the owner has to press', async () => {
+  state.rows.brands = BRANDS.slice(0, 1)
+  state.rows.accounts = [{ id: 'l', name: 'Owner', platform: 'linkedin', status: 'active', is_test: false }]
+  open('/compose')
+  expect(await screen.findByText('0 of 3,000 characters')).toBeTruthy()
+  expect(screen.getByText(/LinkedIn does not allow automatic posting/)).toBeTruthy()
+})
+
+it('deletes a person\'s data only after asking', async () => {
+  state.rows.brands = BRANDS.slice(0, 1)
+  state.rows.comments = [comment('new')]
+  const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  open('/comments')
+  const button = await screen.findByText('Delete their data')
+  await userEvent.click(button)
+  expect(state.calls).toEqual([])
+  ask.mockReturnValue(true)
+  await userEvent.click(button)
+  expect(state.calls).toEqual([['forget_person', { p_comment: 'c1' }]])
+})
+
+it('links to the public policies before signing in', async () => {
+  state.session = null
+  open()
+  await screen.findByLabelText('Password')
+  expect(screen.getAllByRole('link').map(a => a.getAttribute('href'))).toEqual(['/privacy', '/terms', '/data-deletion'])
 })

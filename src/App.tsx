@@ -10,6 +10,7 @@ import { Approvals } from './screens/Approvals'
 import { Calendar } from './screens/Calendar'
 import { Comments } from './screens/Comments'
 import { Compose } from './screens/Compose'
+import { Connect } from './screens/Connect'
 import { Consent } from './screens/Consent'
 import { Settings } from './screens/Settings'
 import { Today } from './screens/Today'
@@ -60,6 +61,7 @@ export function App() {
             <Route path="comments" element={<Comments />} />
             <Route path="settings" element={<Settings />} />
             <Route path="usage" element={<Usage />} />
+            <Route path="connect" element={<Connect />} />
             <Route path="oauth/consent" element={<Consent />} />
             <Route path="*" element={<Page title="Page not found"><NavLink className="btn" to="/">Go to Today</NavLink></Page>} />
           </Route>

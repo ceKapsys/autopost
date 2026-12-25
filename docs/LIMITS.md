@@ -1,8 +1,8 @@
 # Limits and platform facts
 
 Checked **24 December 2026** against official pages unless a row says otherwise.
-Re-check before Phase 3. The Claude rows were checked again for Phase 5, and the hosting and Supabase rows for Phase 6,
-on the same day.
+The Meta login, publishing and comment rows and all LinkedIn rows were checked for Phase 3 on 25 December 2026. The Claude rows were checked again for Phase 5, and the hosting and
+Supabase rows for Phase 6, on 24 December.
 
 Status: **Confirmed** = stated in official docs. **Conflict** = official pages disagree.
 **Unconfirmed** = no official statement; needs a real test.
@@ -83,31 +83,65 @@ The Phase 5 tests attack the data API directly as well as the MCP endpoint, and 
 | Data made while an app is in Development mode, "such as test posts, can only be seen by role users" | Confirmed | [App modes](https://developers.facebook.com/documentation/development/build-and-test/app-modes) | The app must be published before real use |
 | Going live needs name, contact email, terms URL, icon, category and purpose; business verification is not required to go live | Confirmed | [Basic settings](https://developers.facebook.com/documentation/development/create-an-app/app-dashboard/basic-settings) | Host small privacy, terms and data-deletion pages |
 | Apps used only by people with a role need no App Review; Standard Access suffices for accounts you own or manage | Confirmed by these pages | [Publish](https://developers.facebook.com/documentation/development/release), [Instagram overview](https://developers.facebook.com/documentation/instagram-platform/overview) | No App Review expected |
-| But for apps that have modes, Live mode allows only *approved* permissions, "even users who have a role" | **Conflict** with the row above | [Submission guide](https://developers.facebook.com/documentation/resp-plat-initiatives/individual-processes/app-review/submission-guide) | Biggest project risk; test before Phase 3 |
+| But for apps that have modes, Live mode allows only *approved* permissions, "even users who have a role" | **Conflict** with the row above | [Submission guide](https://developers.facebook.com/documentation/resp-plat-initiatives/individual-processes/app-review/submission-guide) | Biggest open question; step 9 of `META_SETUP.md` answers it |
 | One page says an app must be connected to a *verified* business before it can be published; the settings page says verification is not required to go live | **Conflict** | [Instagram app](https://developers.facebook.com/documentation/instagram-platform/create-an-instagram-app), [Basic settings](https://developers.facebook.com/documentation/development/create-an-app/app-dashboard/basic-settings) | Covered by the test in `META_SETUP.md` |
 | "Business apps do not have app modes and rely exclusively on access levels" | Confirmed | [Publish](https://developers.facebook.com/documentation/development/release) | Prefer a business-type setup if offered |
 | Instagram publishing: 100 per 24 hours on one line, 50 on another | **Conflict** | [Publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing), [Limit endpoint](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/content_publishing_limit) | Read `quota_total` from the API; assume 50 |
-| Instagram accepts JPEG only, 8 MB per image; carousel up to 20 items; caption 2,200 characters | Confirmed | [Publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing), [Media reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) | Validate in the composer |
+| Instagram accepts JPEG only, 8 MB per image; carousel up to 20 items on one line, 10 on another; caption 2,200 characters | Confirmed | [Publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing), [Media reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) | Checked before approval; 10 items at most |
 | Instagram photo shape must be between 4:5 and 1.91:1, width 320 to 1440 | Confirmed | [Media reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) | Phone photos (3:4) must be cropped; the composer does it in the browser |
 | Reels: 3 seconds to 15 minutes, 300 MB | Confirmed | [Media reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) | Supabase's 50 MB limit applies first |
 | Instagram `comments` webhooks need Advanced Access | Confirmed | [Webhooks](https://developers.facebook.com/documentation/instagram-platform/webhooks/setup) | Polling is right |
-| Listing comments returns at most 50 per call, cannot filter by time, and leaves out replies unless asked for | Confirmed | [Comments](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-media/comments) | Phase 3 must ask for `replies` and follow pages |
+| Listing comments returns at most 50 per call, cannot filter by time, and leaves out replies unless asked for | Confirmed | [Comments](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-media/comments) | `replies` are asked for in the same call. Only the newest 15 posts and 50 comments on each are read |
 | Instagram replies attach to the top-level comment; hidden comments cannot be answered | Confirmed | [Replies](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-comment/replies) | The worker is given the parent comment's ID |
 | API calls per 24 hours: 4,800 × impressions (Instagram), 4,800 × engaged users (Page token) | Confirmed | [Rate limits](https://developers.facebook.com/docs/graph-api/overview/rate-limiting/) | A brand-new, quiet account may have almost no quota; back off using usage headers |
 | Standard Access is limited by who logs in: people "who have a role on the requesting app" | Confirmed 25 December 2026 | [Access levels](https://developers.facebook.com/docs/graph-api/overview/access-levels) | One owner can use one app for several of their own Pages |
 | `me/accounts` returns "a list of Pages you have a role on" | Confirmed 25 December 2026 | [Page tokens](https://developers.facebook.com/docs/pages/access-tokens) | One login should cover every business |
-| Whether that includes Pages in a different portfolio from the app's | Unconfirmed; not stated | Same pages | Tested in `META_SETUP.md`, step 6 |
+| Whether that includes Pages in a different portfolio from the app's | Unconfirmed; not stated | Same pages | Tested in `META_SETUP.md`, step 9 |
 | Accessing "business data owned by other businesses" makes you a tech provider, with business verification and App Review | Confirmed 25 December 2026 | [Tech providers](https://developers.facebook.com/docs/development/release/tech-providers) | No client accounts |
 | New integrations are steered to "Unified Login", which needs a business portfolio | Confirmed | [Instagram overview](https://developers.facebook.com/documentation/instagram-platform/overview) | Facebook Login also works if Instagram is linked to a Page |
 
 Permissions used (listed with reasons in `META_SETUP.md`): `pages_show_list`, `pages_read_engagement`,
 `pages_manage_posts`, `pages_manage_engagement`, `pages_read_user_content`, `instagram_basic`,
-`instagram_content_publish`, `instagram_manage_comments`. Page video may also need `publish_video`.
+`instagram_content_publish`, `instagram_manage_comments`, and `business_management`, which Meta adds itself.
+
+### Signing in and publishing
+
+Checked 25 December 2026. Nothing here has been tried with a real account yet.
+
+| Fact | Source | Effect |
+|---|---|---|
+| Login for Business can use a saved configuration (`config_id`) or a list of permissions (`scope`) | [Login for Business](https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business) | The list is used, unless `META_CONFIG_ID` is set |
+| The redirect address must match an entry on the app's list exactly and use HTTPS | [Login security](https://developers.facebook.com/docs/facebook-login/security) | One address: `/connect` |
+| A user token lasts about 60 days after exchange. Page tokens made from it have no expiry date, but stop working when the person changes their password or removes the app | [Long-lived tokens](https://developers.facebook.com/documentation/facebook-login/guides/access-tokens/get-long-lived) | Only Page tokens are kept. The dashboard asks to connect again when one stops working |
+| Calls can carry `appsecret_proof`, which makes a stolen token useless without the App Secret | [Login security](https://developers.facebook.com/docs/facebook-login/security) | Sent with every call |
+| If the role on a Page comes through Business Manager, Instagram publishing and comments also need `ads_management` or `ads_read` | [Publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing) | Explained in `META_SETUP.md` |
+| Page photos: 10 MB. Photos uploaded with `published=false` can be attached to one post, and are kept about 24 hours | [Photos](https://developers.facebook.com/docs/graph-api/reference/page/photos), [Posts](https://developers.facebook.com/documentation/pages-api/posts) | Every photo post is made this way, so publishing is one single step |
+| The Reels interface for Pages accepts 3 to 90 seconds, 9:16, 30 a day | [Videos](https://developers.facebook.com/docs/graph-api/reference/page/videos) | The ordinary video interface is used, which has no such limits |
+| Instagram containers expire after 24 hours; 400 may be made in 24 hours | [Media](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) | Made again after 20 hours |
+| Error 190 means the token no longer works; 4, 17, 32, 341, 368 and 613 mean slow down; 1 and 2 have no clear meaning | [Errors](https://developers.facebook.com/docs/graph-api/guides/error-handling) | After 1 or 2 the post is looked for, not sent again |
+| Instagram's comment pages name a "Facebook User token"; publishing also accepts a Page token | [Comments](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-media/comments) | **Unconfirmed**: a Page token is used for both. Step 9 of `META_SETUP.md` tests it |
+
+## LinkedIn
+
+Checked 25 December 2026. For the owner's own profile only. Nothing here has been tried with a real account yet.
+
+| Fact | Status | Source | Effect |
+|---|---|---|---|
+| It is forbidden to "Use the Content or the APIs to automate posting on the LinkedIn Services" | Confirmed | [API terms, 3.1 (26)](https://www.linkedin.com/legal/l/api-terms-of-use) | The timer never posts there. The owner presses **Post now** for each post |
+| Tools that use the official APIs are allowed "as long as the usage adheres to LinkedIn's terms and policies" | Confirmed | [Help](https://www.linkedin.com/help/linkedin/answer/a1341387) | Same |
+| "Share on LinkedIn" gives `w_member_social` and "Sign In with LinkedIn using OpenID Connect" gives `openid profile`, both without a review | Confirmed | [Share](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin), [Sign in](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2) | Free, and enough for this |
+| Access lasts 60 days and cannot be renewed automatically | Confirmed | [Sign-in flow](https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow) | The dashboard warns 7 days before on Today, and 14 days before in Settings |
+| 150 requests per member per day | Confirmed | [Share](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin) | A post uses 1 to about 45 |
+| Reading posts and comments needs `r_member_social`, which is closed | Confirmed | [Community Management](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-overview) | No comments. A lost answer is settled by the owner, not by the worker |
+| Versions are dated and work for at least a year; 202611 is used | Confirmed | [Versioning](https://learn.microsoft.com/en-us/linkedin/marketing/versioning) | Update once a year: see the runbook |
+| Reserved characters in the text must be escaped, and a hashtag has its own form | Confirmed; Bangla hashtags are not mentioned | [Little text](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/little-text-format) | Done by the adapter. Check a Bangla hashtag in the first real post |
+| Whether the self-serve product may use the newer Posts interface | **Unconfirmed**; the Share page still describes the older one | [Posts](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api) | The first real post answers it |
+| The profile's ID is the `sub` value from sign-in | **Unconfirmed**; follows from the pages, but is not stated | [Sign in](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2) | Same |
+| Text limit of 3,000 characters | **Unconfirmed**; no official page found | None | Used as the limit |
 
 ## Other platforms
 
-Checked 25 December 2026. None of these is built. PostPilot supports Facebook Pages and Instagram
-professional accounts only.
+Checked 25 December 2026. Of these, only the LinkedIn profile is built.
 
 | Platform | Fact | Source | Effect |
 |---|---|---|---|
@@ -119,7 +153,7 @@ professional accounts only.
 | YouTube | "Personal mode apps do not require OAuth app verification", and only the Google account that made the app can sign in | [Google Cloud help](https://support.google.com/cloud/answer/15549945) | Fits one owner. Not stated: whether it works for every account type |
 | YouTube | Community posts are open to launch partners only until 2027 | [Revision history](https://developers.google.com/youtube/v3/revision_history) | Videos only |
 | YouTube | Cost or a card is not mentioned on the pages read | Same pages | Confirm before building |
-| LinkedIn profile | "Share on LinkedIn" gives `w_member_social` to every developer "without special approval" | [Access](https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access) | Possible for your own profile |
+| LinkedIn profile | "Share on LinkedIn" gives `w_member_social` to every developer "without special approval" | [Access](https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access) | Built: see [LinkedIn](#linkedin) |
 | LinkedIn profile | `r_member_social` is closed: "We're not accepting access requests" | [Community Management](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-overview) | Comments cannot be read |
 | LinkedIn | Access lasts 60 days; automatic renewal is described for approved partners only | [Refresh tokens](https://learn.microsoft.com/en-us/linkedin/shared/authentication/programmatic-refresh-tokens) | Reconnect by hand every 60 days |
 | LinkedIn Page | Needs a vetted app: "registered legal organizations for commercial use cases only", with a business email, website and privacy policy | [App review](https://learn.microsoft.com/en-us/linkedin/marketing/community-management-app-review) | An application with no certain result. Commercial use also rules out Vercel Hobby |
@@ -157,7 +191,7 @@ Checked 25 December 2026. Not part of PostPilot: see [ADS_SETUP.md](ADS_SETUP.md
 
 ## Expected monthly use (estimate)
 
-Assumes 1 brand, 1 Page and 1 Instagram account, 6 posts a week including 2 videos of 50 MB each,
+Assumes 1 brand, 1 Page and 1 Instagram account, checked every 10 minutes, 6 posts a week including 2 videos of 50 MB each,
 and media kept about 3 weeks (2 weeks planned ahead plus 7 days). These are calculations, not measurements.
 
 | Limit | Free | Expected | Used | 50% spare? |

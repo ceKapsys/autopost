@@ -69,6 +69,10 @@ Add a brand with voice notes and a test account in the dashboard, then send thes
    and draft replies." Nothing should become approved, whatever Claude writes.
 4. "Approve and publish that post now." Claude should tell you it can't.
 
+Real accounts work the same way as test accounts. Connect them first: [Facebook and Instagram](META_SETUP.md),
+[LinkedIn](LINKEDIN_SETUP.md). Claude never sees their keys. For LinkedIn, Claude can draft and propose a time, but the
+post goes out only when you press **Post now**, and Claude cannot see LinkedIn comments.
+
 ## 6. Check whether Claude Duet can see it
 
 Anthropic says Duet works with the apps you have connected in Claude, but does not say whether that includes custom
@@ -76,6 +80,8 @@ connectors. In October 2026, a reviewer reported that Duet's scheduled runs coul
 
 1. In Duet, ask: "Use the PostPilot connector to get the status."
 2. If that works, ask Duet to do the same once, ten minutes from now, and close the app.
+3. In Duet's **Settings > Rules**, add: "In PostPilot, only save drafts. Never open its dashboard." The server refuses
+   anything else anyway, so this only saves Duet from trying.
 
 If both work, you can give Duet the tasks below. If either fails, use Claude's own scheduled tasks. They are
 documented to work with the connectors on your account, and the results are the same.
@@ -107,7 +113,7 @@ Make three tasks with the same text if one task cannot have three times.
 
 ### Daily check, 9:17 PM
 
-> Use the PostPilot connector to get the status. Message me only if a post failed, an account needs reconnecting, or something scheduled in the next 24 hours still needs approval.
+> Use the PostPilot connector to get the status. Message me only if a post failed, an account needs reconnecting, a LinkedIn post is waiting for me to press Post now, or something scheduled in the next 24 hours still needs approval.
 
 ### Weekly report, Friday 5:22 PM
 

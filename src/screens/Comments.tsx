@@ -24,7 +24,7 @@ function Inbox() {
   const set = (k: string, v: string) => setParams(p => { if (v) p.set(k, v); else p.delete(k); return p }, { replace: true })
   const brand = useBrand()
   const accounts = useLoad(() => run(supabase.from('accounts').select('id, name, platform, status, is_test, comment_sync(synced_at, error)')
-    .eq('brand_id', brand.id).neq('status', 'disconnected').order('platform')
+    .eq('brand_id', brand.id).neq('status', 'disconnected').neq('platform', 'linkedin').order('platform')
     .overrideTypes<(Account & { comment_sync: { synced_at: string | null; error: string | null } | null })[], { merge: false }>()))
 
   return (

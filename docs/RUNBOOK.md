@@ -40,6 +40,8 @@ resume. Move or reject the ones you no longer want.
 |---|---|
 | **Check needed** | The answer from the platform was lost. Look at the account, then answer the question on **Today**. Nothing is sent again unless you decide so |
 | **Failed** | Read the reason, then choose **Fix and reschedule** |
+| LinkedIn post still **Approved** after its time | Press **Post now** on **Today**. LinkedIn does not allow automatic posting |
+| **An account needs connecting again** | **Settings > Connect again** next to the account. Overdue posts then wait for your approval, so nothing old goes out by surprise |
 | **Late** | Something is paused, or an account needs reconnecting. If neither, look at **Edge Functions > publish-worker > Logs** in Supabase |
 | No new comments | **Edge Functions > comments-sync > Logs** |
 | **Actions > Deploy** failed on GitHub | Open the failed step. If it names a secret or variable, or says the token is not valid, repeat step 3 of [Move to Cloudflare](#move-to-cloudflare), or step 7 of [SETUP.md](SETUP.md) on Vercel. The previous version stays online |
@@ -79,6 +81,27 @@ If the timer's own secret may have leaked, replace it. Nothing else needs changi
 select vault.update_secret((select id from vault.secrets where name = 'worker_secret'),
   replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''));
 ```
+
+## Someone asks you to delete their data
+
+Your public [data deletion page](../data-deletion.html) promises this within 30 days.
+
+1. Find one of their comments in **Comments**. Look under **Done** too.
+2. Open **This person asked to have their data deleted**, then **Delete their data**. This removes all their comments on
+   that platform, your replies as stored here, and their traces in the change log. They are not collected again.
+3. If they also wrote on the other platform, do the same there.
+4. Make a new backup with `npm run backup`. Then delete older backup files, in both places you keep them: they still hold
+   the old data. If you ever restore an older backup, delete the person's data again.
+5. If Claude wrote about them in a chat or a report, delete that chat.
+6. Tell them it is done, and that their comment on Facebook or Instagram stays until they delete it there.
+
+If they ask what you hold about them, the same screen shows it.
+
+## Once a year
+
+Facebook and LinkedIn retire old versions of their interfaces. Ask Claude Code to update `GRAPH_VERSION` in
+`supabase/functions/_shared/meta.ts` and `LINKEDIN_VERSION` in `supabase/functions/_shared/linkedin.ts`, then
+[install the new version](#install-a-new-version). LinkedIn's current one, 202611, works at least until November 2027.
 
 ## Restore a backup
 
@@ -207,7 +230,8 @@ applies to every address on that domain. Use the new address below.
 1. In Supabase, set **Authentication > URL Configuration > Site URL** to the address, with no slash at the end.
 2. Run `npm run check -- https://YOUR-ADDRESS`. Every line should say `ok`.
 3. Sign in there on your phone and add it to your home screen.
-4. In your Meta app, change the three legal links under **App settings > Basic**.
+4. In your Meta app, change the three legal links under **App settings > Basic** and the redirect address. In your
+   LinkedIn app, change the redirect address.
 
 **5. Take the database out of Vercel.** Only needed if it was made through Vercel's Supabase integration. To
 find out, open **Integrations** in Vercel: if Supabase has a `billable` badge, treat it as made by Vercel. The address,
