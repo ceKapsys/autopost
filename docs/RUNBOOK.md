@@ -179,11 +179,11 @@ until step 3, and your posts, login and Claude connection stay in Supabase.
 
 **2. Prepare Cloudflare.** Use a free account at <https://dash.cloudflare.com/sign-up>. If it insists on a card, stop.
 
-1. Open **Workers & Pages**. Next to **Your subdomain**, choose a short name. Your address will be
-   `https://postpilot.YOUR-NAME.workers.dev`.
+1. Open **Workers & Pages**. Next to **Your subdomain**, check the name or choose a short one. The first address will be
+   `https://postpilot.YOUR-NAME.workers.dev`. Do not choose **Create Worker**: GitHub creates it in step 3.
 2. On the same page, under **Account Details**, copy the **Account ID**.
 3. Open **Manage account > Account API tokens > Create Token**. Choose the ready-made **Edit Cloudflare Workers**, limit
-   it to this account, and create it. Cloudflare shows it once.
+   it to this account and, if it asks for a zone, to one domain. Cloudflare shows the token once.
 
 **3. Tell GitHub.** In the repository, open **Settings > Secrets and variables > Actions**.
 
@@ -194,12 +194,16 @@ until step 3, and your posts, login and Claude connection stay in Supabase.
 | Variables | `VITE_SUPABASE_PUBLISHABLE_KEY` | The publishable key (`sb_publishable_...`), never a secret key |
 | Variables | `CLOUDFLARE_ACCOUNT_ID` | The account ID. Add this one last: it switches the deploys to Cloudflare |
 
-Then run **Actions > Deploy > Run workflow**. The last step shows the address.
+Then run **Actions > Deploy > Run workflow**. The last step of the **cloudflare** job shows the address.
 
 **4. Switch to the new address.**
 
-1. In Supabase, set **Authentication > URL Configuration > Site URL** to it, with no slash at the end.
-2. Run `npm run check -- https://postpilot.YOUR-NAME.workers.dev`. Every line should say `ok`.
+If a domain of yours is in the same Cloudflare account, use it, so that the address never changes again: open **Workers &
+Pages > postpilot > Settings > Domains & Routes > Add > Custom Domain** and enter a new name such as
+`postpilot.YOUR-DOMAIN.com`. Cloudflare makes the DNS record and certificate. Use that address below.
+
+1. In Supabase, set **Authentication > URL Configuration > Site URL** to the address, with no slash at the end.
+2. Run `npm run check -- https://YOUR-ADDRESS`. Every line should say `ok`.
 3. Sign in there on your phone and add it to your home screen.
 4. In your Meta app, change the three legal links under **App settings > Basic**.
 
