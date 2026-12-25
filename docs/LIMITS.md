@@ -91,6 +91,24 @@ Permissions used (listed with reasons in `META_SETUP.md`): `pages_show_list`, `p
 `pages_manage_posts`, `pages_manage_engagement`, `pages_read_user_content`, `instagram_basic`,
 `instagram_content_publish`, `instagram_manage_comments`. Page video may also need `publish_video`.
 
+## Other platforms
+
+Checked 25 December 2026. None of these is built. PostPilot supports Facebook and Instagram only.
+
+| Platform | Fact | Source | Effect |
+|---|---|---|---|
+| YouTube | Since 2 November 2026, uploads from unverified projects "are no longer restricted to private viewing mode" | [Revision history](https://developers.google.com/youtube/v3/revision_history), [Audits](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits) | Possible without a review |
+| YouTube | 100 uploads a day; 10,000 other units a day, with 1 for reading comments and 50 for each reply | [Quota](https://developers.google.com/youtube/v3/determine_quota_cost) | Far above our use |
+| YouTube | "Personal mode apps do not require OAuth app verification", and only the Google account that made the app can sign in | [Google Cloud help](https://support.google.com/cloud/answer/15549945) | Fits one owner. Not stated: whether it works for every account type |
+| YouTube | Community posts are open to launch partners only until 2027 | [Revision history](https://developers.google.com/youtube/v3/revision_history) | Videos only |
+| YouTube | Cost or a card is not mentioned on the pages read | Same pages | Confirm before building |
+| LinkedIn profile | "Share on LinkedIn" gives `w_member_social` to every developer "without special approval" | [Access](https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access) | Possible for your own profile |
+| LinkedIn profile | `r_member_social` is closed: "We're not accepting access requests" | [Community Management](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-overview) | Comments cannot be read |
+| LinkedIn | Access lasts 60 days; automatic renewal is described for approved partners only | [Refresh tokens](https://learn.microsoft.com/en-us/linkedin/shared/authentication/programmatic-refresh-tokens) | Reconnect by hand every 60 days |
+| LinkedIn Page | Needs a vetted app: "registered legal organizations for commercial use cases only", with a business email, website and privacy policy | [App review](https://learn.microsoft.com/en-us/linkedin/marketing/community-management-app-review) | An application with no certain result. Commercial use also rules out Vercel Hobby |
+| TikTok | Not acceptable: "A utility tool to help upload contents to the account(s) you or your team manages" | [Sharing guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines) | Rules out this tool |
+| TikTok | "Apps must not be for private or personal use"; until an audit, posts are private | [App review](https://developers.tiktok.com/doc/app-review-guidelines), [Get started](https://developers.tiktok.com/doc/content-posting-api-get-started) | Post by hand in the TikTok app |
+
 ## Claude
 
 | Fact | Status | Source | Effect |
