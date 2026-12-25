@@ -1,10 +1,11 @@
 # PostPilot
 
-A private, zero-cost scheduler and comment manager for the owner's own Facebook Pages and Instagram
-professional accounts. Claude drafts through a connector; a person approves everything in the dashboard.
+A private, zero-cost scheduler and comment manager for the owner's own Facebook Pages, Instagram professional
+accounts and LinkedIn profile. Claude drafts through a connector; a person approves everything in the dashboard.
 
 - [Setup](docs/SETUP.md)
-- [Meta setup and visibility test](docs/META_SETUP.md)
+- [Connect Facebook and Instagram](docs/META_SETUP.md)
+- [Connect LinkedIn](docs/LINKEDIN_SETUP.md)
 - [Connect Claude and set up the four tasks](docs/DUET_SETUP.md)
 - [Ads, through Meta's own connector](docs/ADS_SETUP.md)
 - [Runbook: weekly routine, emergencies, restoring](docs/RUNBOOK.md)
@@ -14,8 +15,8 @@ professional accounts. Claude drafts through a connector; a person approves ever
 |---|---|
 | 1. Foundation: database, security rules, login, dashboard shell | Built |
 | 2. Scheduling with a mock platform | Built |
-| 3. Facebook and Instagram publishing | Next, after the [Meta visibility test](docs/META_SETUP.md) |
-| 4. Comments | Built, with test accounts |
+| 3. Facebook, Instagram and LinkedIn | Built, tested against stand-ins for both platforms; not yet with real accounts |
+| 4. Comments | Built for Facebook and Instagram. LinkedIn does not allow it |
 | 5. MCP server for Claude | Built, tested with the official MCP client; not yet with Claude itself |
 | 6. Deployment | Built and tested locally; the steps are in [Setup](docs/SETUP.md) |
 
@@ -46,6 +47,9 @@ The steps are at the top of `supabase/migrations/*_scheduling.sql`. In short: on
 that it is about to publish, publishes, then records the result. If the answer never arrives, the post becomes
 "Check needed". The worker then only looks for it, and only a person can decide to send it again.
 
+LinkedIn forbids automatic posting, so the timer never sends there. An approved LinkedIn post waits until the owner
+presses **Post now**, which counts for one hour. A trigger lets only a dashboard sign-in set that.
+
 Test accounts publish nowhere. These words in a post's text make a test account misbehave: `[mock:temporary]`,
 `[mock:permanent]`, `[mock:lost]` (published, but no answer) and `[mock:silent]` (not published, no answer).
 
@@ -69,6 +73,18 @@ Keyword lists make mistakes in both directions, so they only decide what waits, 
 them, edit `private.category_words` in the Supabase SQL Editor.
 
 Pausing stops all posts and replies. Collecting comments continues, because it only reads.
+
+## How accounts are connected
+
+`supabase/functions/connect` sends the owner to Facebook or LinkedIn to sign in, and exchanges the answer for keys. They
+go straight into Supabase Vault, encrypted, and only the workers can read them. The browser, Claude, the logs and the
+backups never see one. The adapters are in `supabase/functions/_shared`: `facebook.ts`, `instagram.ts`, `linkedin.ts`.
+`supabase/tests/fake.ts` stands in for both platforms in the tests, and answers as their documentation describes.
+
+## Public pages
+
+`privacy.html`, `terms.html` and `data-deletion.html` are plain files served at `/privacy`, `/terms` and `/data-deletion`.
+Keep them true: a change to what is stored, for how long, or who handles it needs a change there too.
 
 ## What Claude can do
 

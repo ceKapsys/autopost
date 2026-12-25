@@ -5,8 +5,9 @@ import { run, supabase } from '../lib/supabase'
 import { message, useLoad } from '../lib/useLoad'
 import { Accounts } from './Accounts'
 import { ClaudeConnection } from './Claude'
+import { ConnectButton } from './Connect'
 import { FaqRules, ReplyLimits } from './Replies'
-import { Empty, ErrorNote, Loaded, Page, Switch } from '../ui'
+import { Empty, ErrorNote, Loaded, Page, PolicyLinks, Switch } from '../ui'
 
 export type Brand = {
   id: string
@@ -26,7 +27,17 @@ export function Settings() {
 
   return (
     <Page title="Settings">
-      <h2 className="text-lg font-semibold">Brands</h2>
+      <h2 className="text-lg font-semibold">Connect accounts</h2>
+      <div className="card space-y-3">
+        <p>You sign in on Facebook or LinkedIn itself. Your password never reaches this app.</p>
+        {load.data?.length === 0 ? <p className="text-muted">Add a brand below first.</p> : (
+          <div className="flex flex-wrap gap-2">
+            <ConnectButton provider="meta" label="Connect Facebook and Instagram" main />
+            <ConnectButton provider="linkedin" label="Connect LinkedIn" main />
+          </div>
+        )}
+      </div>
+      <h2 className="pt-4 text-lg font-semibold">Brands</h2>
       <Loaded load={load}>
         {brands => (
           <>
@@ -48,6 +59,7 @@ export function Settings() {
         <Link className="btn" to="/usage">Usage and backups</Link>
         <button className="btn" onClick={() => void supabase.auth.signOut()}>Sign out</button>
       </div>
+      <PolicyLinks />
     </Page>
   )
 }

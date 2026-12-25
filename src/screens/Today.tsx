@@ -5,6 +5,7 @@ import { type Target, TARGET_COLUMNS } from '../lib/types'
 import { useAction } from '../lib/useAction'
 import { useLoad } from '../lib/useLoad'
 import { PostCard } from '../PostCard'
+import { PostNow } from '../PostNow'
 import { loadUsage, warnings } from './Usage'
 import { Empty, ErrorNote, Loaded, Page } from '../ui'
 
@@ -12,16 +13,18 @@ async function loadToday() {
   const targets = () => supabase.from('post_targets').select(TARGET_COLUMNS)
   const [failed, next, notes, waiting, replies, accounts, stuck, flagged] = await Promise.all([
     run(targets().in('status', ['failed', 'needs_check']).order('updated_at', { ascending: false }).limit(20).overrideTypes<Target[], { merge: false }>()),
-    run(targets().in('status', ['approved', 'publishing']).order('scheduled_at').limit(5).overrideTypes<Target[], { merge: false }>()),
+    run(targets().in('status', ['approved', 'publishing']).order('scheduled_at').limit(30).overrideTypes<Target[], { merge: false }>()),
     loadUsage().then(warnings, () => []), // the usage page shows its own error; Today must still open
     supabase.from('post_targets').select('id', { count: 'exact', head: true }).eq('status', 'pending_approval'),
     supabase.from('reply_drafts').select('id', { count: 'exact', head: true }).eq('status', 'pending_approval'),
-    supabase.from('accounts').select('id', { count: 'exact', head: true }).eq('status', 'needs_reconnect'),
+    supabase.from('accounts').select('id', { count: 'exact', head: true })
+      .or(`status.eq.needs_reconnect,token_expires_at.lt.${new Date(Date.now() + 7 * 86_400_000).toISOString()}`),
     supabase.from('reply_drafts').select('id', { count: 'exact', head: true }).in('status', ['failed', 'needs_check']),
     supabase.from('comments').select('id', { count: 'exact', head: true }).eq('status', 'flagged'),
   ])
   for (const r of [waiting, replies, accounts, stuck, flagged]) if (r.error) throw new Error(r.error.message || 'Could not load Today')
-  return { failed, next, notes, waiting: waiting.count ?? 0, replies: replies.count ?? 0, reconnect: accounts.count ?? 0,
+  const byHand = (t: Target) => t.by_hand && t.status === 'approved' && Date.parse(t.scheduled_at!) <= Date.now()
+  return { failed, press: next.filter(byHand), next: next.filter(t => !byHand(t)).slice(0, 5), notes, waiting: waiting.count ?? 0, replies: replies.count ?? 0, reconnect: accounts.count ?? 0,
     stuck: stuck.count ?? 0, flagged: flagged.count ?? 0 }
 }
 
@@ -45,10 +48,13 @@ export function Today() {
       <Loaded load={load}>
         {d => (
           <>
-            {d.reconnect > 0 && (
-              <p className="rounded-xl bg-wait-soft p-4 text-wait">{plural(d.reconnect, 'account needs', 'accounts need')} reconnecting.</p>
-            )}
+            {d.reconnect > 0 && <Go to="/settings" text={`${plural(d.reconnect, 'account needs', 'accounts need')} connecting again`} />}
             {d.notes.map(n => <Go key={n} to="/usage" text={n} />)}
+            {d.press.length > 0 && (
+              <Section title="Time to post on LinkedIn" empty="">
+                {d.press.map(t => <PostCard key={t.id} target={t}><PostNow target={t} reload={load.reload} /></PostCard>)}
+              </Section>
+            )}
             <Section title="Waiting for approval" empty="Nothing waiting">
               {d.waiting > 0 && <Go to="/approvals" text={`${plural(d.waiting, 'post', 'posts')} to review`} />}
               {d.replies > 0 && <Go to="/approvals#replies" text={`${plural(d.replies, 'reply', 'replies')} to review`} />}
@@ -76,7 +82,7 @@ export function Today() {
               ))}
             </Section>
             <Section title="Next posts" empty="Nothing scheduled">
-              {d.next.map(t => <PostCard key={t.id} target={t} />)}
+              {d.next.map(t => <PostCard key={t.id} target={t}><PostNow target={t} reload={load.reload} /></PostCard>)}
             </Section>
           </>
         )}

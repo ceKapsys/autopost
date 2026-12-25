@@ -54,3 +54,12 @@ export function Switch({ label, hint, checked, disabled, onChange }: {
     </label>
   )
 }
+
+/** The public pages, which are plain files outside this app. */
+export const PolicyLinks = () => (
+  <nav aria-label="Policies" className="flex flex-wrap gap-x-4 text-sm">
+    {[['/privacy', 'Privacy Policy'], ['/terms', 'Terms of Service'], ['/data-deletion', 'Data deletion']].map(([to, label]) => (
+      <a key={to} href={to} className="inline-flex min-h-11 items-center text-muted underline">{label}</a>
+    ))}
+  </nav>
+)

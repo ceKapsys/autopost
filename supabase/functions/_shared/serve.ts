@@ -3,6 +3,8 @@ import { type Backend, supabaseBackend } from './backend.ts'
 // deno-lint-ignore no-explicit-any
 declare const Deno: any, EdgeRuntime: any
 
+export const metaSecret = (): string | undefined => Deno.env.get('META_APP_SECRET')
+
 /** A function only the database timer can start. It answers at once and works in the background. */
 export function serveWorker(work: (db: Backend) => Promise<unknown>) {
   const db = supabaseBackend(

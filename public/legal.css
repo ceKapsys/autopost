@@ -1,0 +1,21 @@
+/* The public pages: privacy, terms and data deletion. */
+:root { --ink: #1b211b; --muted: #5a645a; --brand: #14532d; --line: #dfe3da; --page: #f6f7f4; --card: #fff }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--page); color: var(--ink); font: 1.0625rem/1.65 system-ui, sans-serif }
+header, main, footer { max-width: 44rem; margin: 0 auto; padding: 0 1.25rem }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1.25rem; padding-top: 1rem }
+header strong { font-size: 1.125rem }
+nav { display: flex; flex-wrap: wrap; gap: 0 1.25rem }
+nav a { display: inline-flex; align-items: center; min-height: 2.75rem }
+nav a[aria-current] { color: var(--ink); font-weight: 600; text-decoration: none }
+a { color: var(--brand) }
+a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px }
+main { margin: .75rem auto 2rem; padding: 1.5rem 1.25rem 1.75rem; background: var(--card); border: 1px solid var(--line); border-radius: .75rem }
+h1 { margin: 0; font-size: 1.75rem; line-height: 1.2 }
+h2 { margin: 2rem 0 .25rem; font-size: 1.1875rem; line-height: 1.3 }
+p, ul, ol { margin: .5rem 0 }
+ul, ol { padding-left: 1.25rem }
+li { margin: .3rem 0 }
+.date, footer { color: var(--muted); font-size: .9375rem }
+footer { padding-bottom: 2.5rem }
+@media (max-width: 46rem) { main { margin-inline: .75rem } }

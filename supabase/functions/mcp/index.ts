@@ -1,4 +1,5 @@
-import { mcpEndpoint, supabaseRpc } from './endpoint.ts'
+import { supabaseRpc } from '../_shared/rpc.ts'
+import { mcpEndpoint } from './endpoint.ts'
 
 // deno-lint-ignore no-explicit-any
 declare const Deno: any

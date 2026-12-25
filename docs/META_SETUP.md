@@ -1,4 +1,4 @@
-# Meta setup and visibility test
+# Connect Facebook and Instagram
 
 Written 24 December 2026 from Meta's documentation. I have not clicked through these screens myself, and Meta
 renames them often. If a screen differs, stop there and say what you see.
@@ -6,11 +6,11 @@ renames them often. If a screen differs, stop there and say what you see.
 **Never paste the App Secret or any access token into a chat with Claude.** IDs and error messages are fine, but
 remove any `access_token=...` from them first.
 
-## What this settles
+## The open question
 
 Posts made by an unpublished Meta app are visible only to people with a role on the app. Meta's pages disagree
-about whether a *published* app may post publicly without App Review, even for its owner. This test answers that
-before Phase 3 is built. Everything here is free. If Meta asks for payment, stop.
+about whether a *published* app may post publicly without App Review, even for its owner. Step 9 answers that with one
+real post on each platform. Everything here is free. If Meta asks for payment, stop.
 
 ## Before you start
 
@@ -25,25 +25,24 @@ Use a test Page and test Instagram account if you have them. The test makes one 
 **Several businesses:** use one Meta app for all of them, not one each. The same Facebook account needs full control of
 every Page. They must be your own businesses: working for clients brings Meta's business verification and App Review.
 
-## 1. Put the legal page online
+## 1. Check the public pages
 
-Meta needs public privacy, terms and data-deletion links. They are in `legal.html`. Read it first and change
-anything that is not true for you. If your dashboard is already online, so is this page: open
-`https://YOUR-SITE/legal.html` and go to step 2. If not, on your computer, in this repository:
+Meta needs three public pages. They are part of the dashboard. Open each one in a private window, without signing in:
 
-```bash
-npm install
-```
+- `https://YOUR-SITE/privacy`
+- `https://YOUR-SITE/terms`
+- `https://YOUR-SITE/data-deletion`
 
-```bash
-npx vercel --prod
-```
+Read them, and change anything that is not true for you: they are `privacy.html`, `terms.html` and `data-deletion.html`.
+To show your name and an email address on them, add two **variables** in GitHub under **Settings > Secrets and variables >
+Actions > Variables**, then run the **Deploy** workflow. Both become public:
 
-Sign in with a free **Hobby** account and accept the suggested settings. Then open
-`https://YOUR-SITE/legal.html` in a private window. It must load without a login. If Vercel asks for
-one, use the production address without random letters, or check **Settings > Deployment Protection**.
+| Name | Example | Without it |
+|---|---|---|
+| `VITE_LEGAL_NAME` | Your name or business name | "its owner" |
+| `VITE_LEGAL_EMAIL` | An address you read | "send a private message to the Facebook Page or Instagram account" |
 
-The dashboard itself will say "Not connected to a database yet". That is expected.
+These pages describe what the software does. They are not legal advice.
 
 ## 2. Create the app
 
@@ -78,8 +77,8 @@ Open **Use cases** and choose **Customise** on each one:
 
 `business_management` and `public_profile` are added by Meta and cannot be removed. Do not add messaging
 permissions. Meta says `ads_management` and `ads_read` may be needed if your access to the Page comes through a
-business portfolio. Add them only if step 6 fails with an error that names them. `publish_video` is not needed for
-this test; Phase 3 will confirm whether Page videos need it.
+business portfolio. Add them only if publishing or comments on Instagram fail with an error about permissions: see
+"If something is wrong" below. `publish_video` is not needed.
 
 If you see only **API setup with Unified login**, stop and tell me. Do not use the `instagram_business_...` permissions: they belong to a different login.
 
@@ -89,14 +88,14 @@ Under **App settings > Basic**:
 
 | Field | Value |
 |---|---|
-| Privacy Policy URL | `https://YOUR-SITE/legal.html#privacy` |
-| Terms of Service URL | `https://YOUR-SITE/legal.html#terms` |
-| User data deletion | Instructions URL: `https://YOUR-SITE/legal.html#deletion` |
+| Privacy Policy URL | `https://YOUR-SITE/privacy` |
+| Terms of Service URL | `https://YOUR-SITE/terms` |
+| User data deletion | Instructions URL: `https://YOUR-SITE/data-deletion` |
 | App icon | `docs/meta-app-icon.png` from this repository |
 | Category | Business and Pages, or the closest one |
 | App purpose | Yourself or your own business |
 
-Leave the App Secret hidden. It is not needed yet.
+Keep this screen open for step 7.
 
 ## 5. Publish the app
 
@@ -105,64 +104,86 @@ Choose **Publish** in the left menu, review the requirements, and publish. Do **
 If Meta insists on business verification or App Review first, stop and tell me the exact wording. One Meta page
 says a verified business is required to publish; another says it is not.
 
-## 6. Make two test posts
+## 6. Add the redirect address
 
-Open the [Graph API Explorer](https://developers.facebook.com/tools/explorer). It keeps the token in your browser.
+After you sign in, Facebook may send you back only to an address on this list.
 
-**Facebook**
+1. In the left menu, open **Facebook Login for Business > Settings**. If the menu says **Facebook Login**, use that.
+2. Under **Valid OAuth Redirect URIs**, add this exactly, with no slash at the end:
 
-1. Select your app, then **User or Page > Get User Access Token**. Add the eight permissions above, choose
-   **Generate Access Token**, and select the Page and Instagram account you are testing. With several businesses, select
-   all of their Pages and Instagram accounts.
-2. Set the method to GET, enter `me/accounts?fields=id,name`, and submit. Every Page you selected should be listed. Note
-   the ID of the one you are testing.
-3. Under **User or Page**, select your Page.
-4. Set the method to POST, enter `PAGE_ID/feed`, add a parameter `message` with the value `Test post`, and submit.
+   `https://YOUR-SITE/connect`
 
-**Instagram** (keep the Page selected)
+3. Leave **Client OAuth login**, **Web OAuth login**, **Enforce HTTPS** and **Strict mode** on. Save.
 
-1. GET `PAGE_ID?fields=instagram_business_account`. Note the ID inside `instagram_business_account`.
-2. POST `INSTAGRAM_ID/media` with `image_url` = `https://YOUR-SITE/test-image.jpg` and
-   `caption` = `Test post`. Note the ID returned.
-3. Wait about 30 seconds. POST `INSTAGRAM_ID/media_publish` with `creation_id` = that ID.
+## 7. Enter the two keys in Supabase
 
-**Several business portfolios**
+In your Supabase project, open **Edge Functions > Secrets** and add:
 
-Do both tests for your main business, and again for one Page and Instagram account that belong to a different portfolio.
-Meta's pages do not say whether one app may post for another portfolio's Page when the same person controls both.
+| Name | Value |
+|---|---|
+| `META_APP_ID` | **App ID**, from **App settings > Basic** in Meta |
+| `META_APP_SECRET` | **App secret**, from the same screen. Choose **Show** |
 
-## 7. Check as a stranger
+## 8. Connect
 
-You can see your own posts either way, so your own account proves nothing.
+1. Update your project first if you have not done it since this feature was added:
 
-1. Copy each post's link.
-2. Open both in a private window where you are **not** signed in. If a login wall blocks the view, ask someone with
-   no role on the app or the Page to look from their own account.
-3. Delete the two test posts when done.
+   ```bash
+   npx supabase db push --remote
+   ```
 
-## 8. Tell me
+   ```bash
+   npx supabase functions deploy --no-verify-jwt
+   ```
 
-- Facebook post: visible to a stranger, yes or no?
-- Instagram post: visible to a stranger, yes or no?
-- With several portfolios: did the second one work too, and was every Page listed in step 6?
-- Any step that failed, with the error text and any token removed.
+2. In the dashboard, open **Settings** and choose **Connect Facebook and Instagram**.
+3. Sign in on Facebook. Select **all** the Pages and Instagram accounts you want to use, for every business, and leave
+   every permission on.
+4. Back in the dashboard, choose the brand for each account, then **Connect**.
+
+To add another Page later, do the same again and select it as well. Keep the others selected, or Facebook may take their
+access away.
+
+## 9. Publish one real post on each
+
+1. Write a short post with one photo, choose the Page and the Instagram account, choose **Now**, then **Approve and
+   schedule**. Both should show as Published in the Calendar within about two minutes.
+2. You can see your own posts either way, so your own account proves nothing. Copy each post's link and open it in a
+   private window where you are **not** signed in. If a login wall blocks the view, ask someone with no role on the app
+   or the Page to look from their own account.
+3. Write a comment on each post from another account. Open **Comments** and press **Check now**. Answer it.
+4. If you have Pages in a second business portfolio, repeat this with one of them. Meta's pages do not say whether one
+   app may post for another portfolio's Page when the same person controls both.
+5. Delete the test posts on the platforms when done.
 
 | Result | What happens next |
 |---|---|
-| Both visible | Phase 3 can go ahead as planned |
-| Published, but not visible | The app needs App Review; I will explain the options before building Phase 3 |
-| Could not publish the app | Same, starting from Meta's exact wording |
+| A stranger can see both posts | Finished |
+| Published, but a stranger cannot see them | The app is not published (step 5), or it needs App Review. Tell me |
+| Something failed | Tell me the text of the error, with any token removed |
 
-## Later, in Phase 3
+## If something is wrong
 
-You will add a redirect address under **Facebook Login for Business > Settings**, and enter the App ID and App
-Secret in Supabase's **Edge Function Secrets** screen. The exact values will be added here then.
+| You see | Cause |
+|---|---|
+| "Not set up yet" in the dashboard | A key from step 7 is missing or misspelled |
+| Facebook says the URL is blocked or not allowed | Step 6: it must be the same address you opened, with `/connect` |
+| "No accounts found" | No Page was selected, or you do not have full control of it |
+| The Page is listed, but not its Instagram account | The Instagram account is not professional, or not linked to that Page |
+| "You did not allow everything" | Connect again and leave every permission on |
+| Instagram refuses because of a permission, although all are on | Your access to the Page comes through a business portfolio. Add `ads_read` in step 3. Then make a configuration under **Facebook Login for Business > Configurations** with the permissions from step 3, `business_management` and `ads_read`, and add its ID in Supabase as `META_CONFIG_ID`. Connect again |
+| "The connection has ended" | You changed your Facebook password, or removed the app. Choose **Connect again** |
+
+To disconnect, use **Settings > Disconnect** next to the account. It deletes the key at once. To remove the app from your
+Facebook account as well, use **Business Integrations** in your Facebook settings.
 
 ## Sources
 
-Checked 24 December 2026: [create an app](https://developers.facebook.com/documentation/development/create-an-app),
+Checked 24 and 25 December 2026: [create an app](https://developers.facebook.com/documentation/development/create-an-app),
 [Pages use case](https://developers.facebook.com/documentation/pages-api/create-an-app),
 [Instagram app](https://developers.facebook.com/documentation/instagram-platform/create-an-instagram-app),
 [basic settings](https://developers.facebook.com/documentation/development/create-an-app/app-dashboard/basic-settings),
 [Pages API](https://developers.facebook.com/documentation/pages-api/getting-started),
-[Instagram publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing).
+[Instagram publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing),
+[Login for Business](https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business),
+[login security](https://developers.facebook.com/docs/facebook-login/security).

@@ -1,7 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { BadToken, databaseError, mcpEndpoint } from '../functions/mcp/endpoint'
-import type { Rpc } from '../functions/mcp/tools'
+import { BadToken, databaseError, type Rpc } from '../functions/_shared/rpc'
+import { mcpEndpoint } from '../functions/mcp/endpoint'
 import { type Actor, as, CLAUDE_SESSION, claims, type Db, openDb, OWNER, OWNER_SESSION, type Row, STRANGER } from './db'
 
 const URL_ = 'https://project.example.test/functions/v1/mcp'
@@ -374,8 +374,10 @@ describe('no call can approve, publish or send', () => {
       add_test_account: { p_brand: brand, p_platform: 'facebook' }, disconnect_account: { p_account: fb },
       add_test_comment: { p_account: fb, p_text: 'x' }, check_comments_now: {},
       export_backup: {}, upload_backup: { p_backup: {} },
+      start_connect: { p_provider: 'meta', p_redirect: 'https://x.test/connect' }, finish_connect: { p_state: 'x' },
+      forget_person: { p_comment: waiting }, connect_accounts: { p_choices: [] }, post_now: { p_target: target.id, p_revision: target.revision },
     }
-    const harmless = ['am_i_owner', 'free_slots', 'problem', 'storage_used', 'usage_report']
+    const harmless = ['am_i_owner', 'free_slots', 'list_found_accounts', 'problem', 'storage_used', 'usage_report']
     const reachable = (await db.q(`select distinct proname from pg_proc where pronamespace = 'public'::regnamespace
       and has_function_privilege('authenticated', oid, 'execute') and proname not like 'mcp\\_%'`)).map(r => r.proname)
     // A new function must be added to one of the two lists, or this fails.
@@ -384,6 +386,7 @@ describe('no call can approve, publish or send', () => {
     expect(await call('claude', 'am_i_owner')).toBe(false)
     expect(await call('claude', 'storage_used')).toBeNull()
     expect(await call('claude', 'usage_report')).toBeNull()
+    expect(await call('claude', 'list_found_accounts')).toEqual([])
     expect(await as(db, 'claude', 'select free_slots($1)', [fb])).toEqual([])
 
     for (const t of ['post_targets', 'reply_drafts', 'posts', 'comments', 'faq_rules', 'app_settings', 'brands']) {

@@ -75,7 +75,8 @@ const restore = async (backup: unknown) => {
 
 describe('backups', () => {
   it('cover every table, except those left out on purpose', async () => {
-    const LEFT_OUT = ['account_tokens', 'allowed_emails', 'worker_settings', 'function_calls', 'restore_file', 'mock_posts', 'mock_comments'].map(t => `private.${t}`)
+    const LEFT_OUT = ['account_tokens', 'allowed_emails', 'worker_settings', 'function_calls', 'restore_file', 'mock_posts', 'mock_comments',
+      'connect_states', 'found_accounts', 'forgotten_comments'].map(t => `private.${t}`)
     const every = (await db.q(`select schemaname || '.' || tablename t from pg_tables where schemaname in ('public', 'private')`)).map(r => r.t)
     expect(every.sort()).toEqual([...await names(), ...LEFT_OUT].sort())
   })

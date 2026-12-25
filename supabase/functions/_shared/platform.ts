@@ -1,13 +1,18 @@
+export type PlatformName = 'facebook' | 'instagram' | 'linkedin'
+
 /** One post for one account, as the database hands it to a worker. */
 export interface Job {
   id: string
   token: string
-  platform: 'facebook' | 'instagram'
+  platform: PlatformName
   is_test: boolean
   account_id: string
   platform_account_id: string
   text: string
   link_url: string | null
+  /** When sending started. Empty before that. */
+  started_at: string | null
+  /** Whatever the platform's own `prepare` left here on an earlier visit. */
   container_id: string | null
   media: { path: string; mime_type: string; alt_text: string }[]
 }
@@ -27,10 +32,11 @@ export interface Platform {
  * temporary: the platform clearly refused, trying later may work.
  * permanent: the platform clearly refused, trying again will not help.
  * unknown:   the post may have gone out.
+ * reconnect: refused, because the account's connection no longer works.
  * The message is shown to the owner, so it must never contain a token or a URL with one.
  */
 export class PlatformError extends Error {
-  constructor(readonly kind: 'temporary' | 'permanent' | 'unknown', message: string) {
+  constructor(readonly kind: 'temporary' | 'permanent' | 'unknown' | 'reconnect', message: string) {
     super(message)
   }
 }

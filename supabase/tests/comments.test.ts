@@ -21,6 +21,7 @@ beforeEach(async () => {
         Object.values(args).map(v => Array.isArray(v) ? JSON.stringify(v) : v)))[0].r as any
     },
     deleteFiles: async () => {},
+    mediaUrl: p => `https://files.example.test/${p}`,
   }
   brand = (await as(db, 'human', `insert into brands (name) values ('Test') returning id`))[0].id
   account = (await as(db, 'human', `select add_test_account($1, 'facebook') id`, [brand]))[0].id

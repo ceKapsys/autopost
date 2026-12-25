@@ -1,9 +1,9 @@
 import type { Backend } from './backend.ts'
-import { PlatformError } from './platform.ts'
+import { PlatformError, type PlatformName } from './platform.ts'
 
 export interface CommentAccount {
   account_id: string
-  platform: 'facebook' | 'instagram'
+  platform: PlatformName
   is_test: boolean
   platform_account_id: string
 }
@@ -57,6 +57,7 @@ export async function runSync(db: Backend, pick: PickComments, budgetMs = 60_000
       done.failed++
       const p_error = e instanceof PlatformError ? e.message : 'Could not reach the platform.'
       await db.rpc('comment_sync_failed', { p_account: account.account_id, p_error })
+      await lost(db, account, e)
       continue
     }
     done.accounts++
@@ -88,7 +89,9 @@ export async function runReplies(db: Backend, pick: PickComments, budgetMs = 60_
       replyId = (await pick(job).reply(job)).replyId
     } catch (e) {
       // Anything that is not a clear refusal may have been sent.
-      count(await (e instanceof PlatformError ? finish(e.kind, { p_error: e.message }) : finish('unknown')))
+      count(await (e instanceof PlatformError
+        ? finish(e.kind === 'reconnect' ? 'permanent' : e.kind, { p_error: e.message }) : finish('unknown')))
+      await lost(db, job, e)
       continue
     }
     count(await finish('sent', { p_reply_id: replyId }))
@@ -105,4 +108,11 @@ export async function runReplies(db: Backend, pick: PickComments, budgetMs = 60_
     count(`checked_${await db.rpc<string>('finish_reply_check', { p_reply: job.id, p_token: job.token, p_reply_id: replyId })}`)
   }
   return done
+}
+
+/** Stops using an account whose connection no longer works, until the owner connects it again. */
+export async function lost(db: Backend, account: { account_id: string }, e: unknown) {
+  if (e instanceof PlatformError && e.kind === 'reconnect') {
+    await db.rpc('account_needs_reconnect', { p_account: account.account_id })
+  }
 }

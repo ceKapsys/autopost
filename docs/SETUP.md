@@ -30,7 +30,7 @@ npx supabase db push --remote
 
 `login` opens your browser. `link` lets you pick the project; if a database password is requested, type it there.
 `--remote` is needed: without it, the last command looks for a database on your own computer. It names the project and
-lists seven files before it changes anything.
+lists ten files before it changes anything.
 
 ## 3. Allow your email address
 
@@ -142,9 +142,13 @@ Then, in Supabase, open **Authentication > URL Configuration** and set **Site UR
 
 Open the address on your phone, sign in, and add it to your home screen.
 
-## 8. Connect Claude
+## 8. Connect your accounts and Claude
 
-Follow [DUET_SETUP.md](DUET_SETUP.md). You can also do this later.
+- [Facebook and Instagram](META_SETUP.md)
+- [LinkedIn](LINKEDIN_SETUP.md)
+- [Claude and Claude Duet](DUET_SETUP.md)
+
+You can do these in any order, and later.
 
 ## 9. Check everything
 
@@ -154,8 +158,8 @@ This looks at your site and project from outside, as a stranger would. It uses n
 npm run check -- https://YOUR-SITE.vercel.app
 ```
 
-Every line should say `ok`. A line that says `FAILED` names the step to fix. If you skipped step 8, the last line
-fails until you do it.
+Every line should say `ok`. A line that says `FAILED` names the step to fix. If you have not connected Claude yet, the
+last line fails until you do.
 
 ## 10. Make the first backup
 

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { type Media, mediaUrl } from './lib/media'
 import { formatInZone } from './lib/time'
-import { media, STATUS, type Status, type Target } from './lib/types'
+import { media, PLATFORM, STATUS, type Status, type Target } from './lib/types'
 
 export function Badge({ status }: { status: Status }) {
   const s = STATUS[status]
@@ -17,7 +17,7 @@ export function Thumb({ item, className = 'size-20' }: { item: Media; className?
 }
 
 export const isLate = (t: Target) =>
-  t.status === 'approved' && !!t.scheduled_at && Date.parse(t.scheduled_at) < Date.now() - 5 * 60_000
+  t.status === 'approved' && !t.by_hand && !!t.scheduled_at && Date.parse(t.scheduled_at) < Date.now() - 5 * 60_000
 
 /** Everything that would be published, with nothing cut off. */
 export function PostCard({ target: t, select, children }: { target: Target; select?: ReactNode; children?: ReactNode }) {
@@ -29,7 +29,7 @@ export function PostCard({ target: t, select, children }: { target: Target; sele
         <div className="min-w-0 flex-1">
           <p className="font-medium break-words">{t.accounts.name}</p>
           <p className="text-sm text-muted">
-            {t.scheduled_at ? formatInZone(t.scheduled_at, t.accounts.brands.timezone) : 'No time set'}
+            {PLATFORM[t.accounts.platform]} · {t.scheduled_at ? formatInZone(t.scheduled_at, t.accounts.brands.timezone) : 'No time set'}
             {t.posts.created_by === 'claude' && ' · drafted by Claude'}
           </p>
         </div>

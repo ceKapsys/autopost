@@ -5,7 +5,7 @@ import { LIMITS, MB, NEARLY_FULL } from '../config'
 import { type Media, MEDIA_COLUMNS, uploadMedia } from '../lib/media'
 import { run, supabase } from '../lib/supabase'
 import { formatInZone, toLocal, toUtc } from '../lib/time'
-import { type Account, LOCKED, type Status } from '../lib/types'
+import { type Account, LOCKED, type Platform, PLATFORM, type Status } from '../lib/types'
 import { useAction } from '../lib/useAction'
 import { message, useLoad } from '../lib/useLoad'
 import { Badge, Thumb } from '../PostCard'
@@ -21,7 +21,7 @@ type Version = {
 type Form = { title: string; text: string; link: string; media: Media[]; versions: Record<string, Version> }
 type Loaded = { brand: Brand; accounts: Account[]; form: Form; slots: Record<string, string[]>; storage: number }
 
-const LIMIT = { facebook: 63206, instagram: 2200 }
+const LIMIT: Record<Platform, number> = { facebook: 63206, instagram: 2200, linkedin: 3000 }
 const ACCOUNT_COLUMNS = 'id, name, platform, status, is_test'
 
 export function Compose() {
@@ -155,7 +155,8 @@ function Editor({ id, data, saved }: { id?: string; data: Loaded; saved?: () => 
       },
     })) as string
     sessionStorage.removeItem(UNSAVED)
-    const done = { draft: 'Saved.', submit: 'Saved and waiting for approval.', approve: 'Approved and scheduled.' }[action]
+    const done = { draft: 'Saved.', submit: 'Saved and waiting for approval.', approve: chosen.every(a => a.platform === 'linkedin')
+      ? 'Approved. Press Post now on Today when it is time.' : 'Approved and scheduled.' }[action]
     await saved?.()
     navigate(`/compose/${post}`, { replace: true, state: { note: done } })
   })
@@ -220,6 +221,9 @@ function Editor({ id, data, saved }: { id?: string; data: Loaded; saved?: () => 
         <label className="block space-y-1">
           <span className="font-medium">Link (Facebook only)</span>
           <input className="field" type="url" placeholder="https://" value={form.link} onChange={e => set({ link: e.target.value })} />
+          {form.link && chosen.some(a => a.platform !== 'facebook') && (
+            <span className="block text-sm text-muted">On LinkedIn, write the link in the text. Instagram does not make links in captions work.</span>
+          )}
         </label>
       )}
 
@@ -255,7 +259,7 @@ function VersionEditor({ account, version: v, form, brand, slots, change }: {
         <label className="flex min-h-11 min-w-0 flex-1 items-center gap-3 font-medium">
           <input type="checkbox" className="size-6 shrink-0 accent-brand" checked={v.on} disabled={fixed}
             onChange={e => change({ on: e.target.checked })} />
-          <span className="min-w-0 break-words">{account.name}</span>
+          <span className="min-w-0 break-words">{account.name}<span className="block text-sm font-normal text-muted">{PLATFORM[account.platform]}</span></span>
         </label>
         {v.status && <Badge status={v.status} />}
       </div>
@@ -283,6 +287,9 @@ function VersionEditor({ account, version: v, form, brand, slots, change }: {
                     <button key={s} type="button" className="btn" onClick={() => change({ at: toLocal(s, brand.timezone) })}>{formatInZone(s, brand.timezone)}</button>
                   ))}
                 </div>
+                {account.platform === 'linkedin' && (
+                  <p className="text-sm text-muted">LinkedIn does not allow automatic posting. At this time the post waits on Today, and you press Post now.</p>
+                )}
               </div>
             </>
           )}

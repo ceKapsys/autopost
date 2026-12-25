@@ -2,6 +2,8 @@
 export interface Backend {
   rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T>
   deleteFiles(paths: string[]): Promise<void>
+  /** The public address of an uploaded photo or video. The platforms fetch it from there. */
+  mediaUrl(path: string): string
 }
 
 export function supabaseBackend(url: string, secretKey: string): Backend {
@@ -19,5 +21,6 @@ export function supabaseBackend(url: string, secretKey: string): Backend {
   return {
     rpc: (fn, args = {}) => call('POST', `/rest/v1/rpc/${fn}`, args),
     deleteFiles: async paths => { await call('DELETE', '/storage/v1/object/media', { prefixes: paths }) },
+    mediaUrl: path => `${url}/storage/v1/object/public/media/${path}`,
   }
 }
