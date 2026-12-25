@@ -34,6 +34,10 @@ if (site) {
     const h = (await get(site)).headers
     return !!h.get('content-security-policy')?.includes("frame-ancestors 'none'") && h.get('x-content-type-options') === 'nosniff'
   })
+  await check('Plain http switches to https', 'In Cloudflare, open the domain, then SSL/TLS > Edge Certificates, and turn on Always Use HTTPS.', async () => {
+    if (new URL(site).hostname.endsWith('.dev')) return true // browsers never open a .dev address over http
+    return !!(await get(site.replace(/^https:/, 'http:'))).headers.get('location')?.startsWith('https://')
+  })
   await check('It uses this project, and holds no secret key', 'Set both VITE_ values (GitHub variables, or Vercel for Production), then deploy again. If a secret key was used, replace that key in Supabase now.', async () => {
     const scripts = [...page.matchAll(/src="(\/assets\/[^"]+\.js)"/g)].map(m => m[1])
     const code = (await Promise.all(scripts.map(async s => (await get(site + s)).text()))).join('')

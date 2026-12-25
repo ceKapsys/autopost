@@ -200,7 +200,9 @@ Then run **Actions > Deploy > Run workflow**. The last step of the **cloudflare*
 
 If a domain of yours is in the same Cloudflare account, use it, so that the address never changes again: open **Workers &
 Pages > postpilot > Settings > Domains & Routes > Add > Custom Domain** and enter a new name such as
-`postpilot.YOUR-DOMAIN.com`. Cloudflare makes the DNS record and certificate. Use that address below.
+`postpilot.YOUR-DOMAIN.com`. Cloudflare makes the DNS record and certificate. Then open the domain's
+**SSL/TLS > Edge Certificates** and turn on **Always Use HTTPS**: without it, `http://` opens the site unencrypted. It
+applies to every address on that domain. Use the new address below.
 
 1. In Supabase, set **Authentication > URL Configuration > Site URL** to the address, with no slash at the end.
 2. Run `npm run check -- https://YOUR-ADDRESS`. Every line should say `ok`.
