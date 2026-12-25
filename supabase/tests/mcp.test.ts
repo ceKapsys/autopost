@@ -220,17 +220,31 @@ describe('planning posts', () => {
     expect(post.versions[0].still_needs).toBe('Instagram needs 1 to 10 photos or a video.')
   })
 
-  it('accepts only free slots, and saves nothing if any part is refused', async () => {
+  it('takes any number of posts in a day, at any time, and each waits for approval', async () => {
+    const day = new Date(Date.now() + 90 * 864e5).toISOString().slice(0, 10)
+    const times = ['09:00', '13:00', '13:00', '13:05', '21:15']
+    for (const [i, time] of times.entries()) {
+      const { post } = await draft({ versions: [fb, ig].map(account_id => ({ account_id, text: time, time: `${day}T${time}:00+06:00` })) }, `several-${i}`)
+      expect(post.versions).toMatchObject([{ status: 'pending_approval', still_needs: null }, { status: 'pending_approval' }])
+    }
+    const { posts } = await ok('get_calendar', { from: day, to: day, brand_id: brand })
+    expect(posts.map((p: Row) => p.versions[0].local_time.slice(-8))).toEqual(['09:00 AM', '01:00 PM', '01:00 PM', '01:05 PM', '09:15 PM'])
+    const moved = await ok('propose_schedule', { items: [{ version_id: posts[0].versions[0].version_id, time: `${day}T21:15:00+06:00` }] })
+    expect(moved.posts[0].versions[0].local_time).toMatch(/09:15 PM$/)
+    // Approved, all of them can go out.
+    const facebook = (await targets()).filter(t => t.account_id === fb)
+    for (const t of facebook) await approve(t.id)
+    expect((await targets()).filter(t => t.status === 'approved')).toHaveLength(times.length)
+  })
+
+  it('refuses a time that has passed, and saves nothing if any part is refused', async () => {
     const time = (await slots())[0]
     expect(await refused('create_post_draft', { brand_id: brand, idempotency_key: 'bad-time-1', title: 'T', base_text: 'B',
-      versions: [{ account_id: ig, text: 'ok' }, { account_id: fb, text: 'B', time: new Date(Date.now() + 9e6).toISOString() }] })).toMatch(/free slot/)
+      versions: [{ account_id: ig, text: 'ok' }, { account_id: fb, text: 'B', time: new Date(Date.now() - 36e5).toISOString() }] })).toMatch(/has passed/)
     const other = (await as(db, 'human', `insert into brands (name) values ('Other') returning id`))[0].id
     expect(await refused('create_post_draft', { brand_id: other, idempotency_key: 'bad-brand-1', title: 'T', base_text: 'B',
       versions: [{ account_id: fb, text: 'B', time }] })).toMatch(/does not belong/)
     expect(await db.q('select 1 from posts where brand_id in ($1, $2)', [brand, other])).toEqual([])
-    await draft()
-    expect(await refused('create_post_draft', { brand_id: brand, idempotency_key: 'taken-slot-1', title: 'T', base_text: 'B',
-      versions: [{ account_id: fb, text: 'B', time }] })).toMatch(/free slot/)
   })
 
   it('returns an approved post to pending approval when edited or moved', async () => {
