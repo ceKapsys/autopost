@@ -209,7 +209,8 @@ applies to every address on that domain. Use the new address below.
 3. Sign in there on your phone and add it to your home screen.
 4. In your Meta app, change the three legal links under **App settings > Basic**.
 
-**5. Take the database out of Vercel.** Only needed if it was made through Vercel's Supabase integration. The address,
+**5. Take the database out of Vercel.** Only needed if it was made through Vercel's Supabase integration. To
+find out, open **Integrations** in Vercel: if Supabase has a `billable` badge, treat it as made by Vercel. The address,
 keys, data and functions stay the same, and there is no downtime between two Free organizations.
 
 1. In [Supabase](https://supabase.com/dashboard), create an organization on the **Free** plan with the same login.

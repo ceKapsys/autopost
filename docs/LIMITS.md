@@ -56,6 +56,7 @@ personal use only, so the dashboard moves to **Cloudflare Workers** (static file
 | Free users are told to export their data themselves; a database backup does not include Storage files | Confirmed | [Backups](https://supabase.com/docs/guides/platform/backups) | `npm run backup` saves both |
 | Over the 500 MB database quota, requests can be refused with status 402. At 95% of the 2 GB disk, the database becomes read-only | Confirmed | [Database size](https://supabase.com/docs/guides/platform/database-size) | The dashboard warns at 70% |
 | Function calls count "regardless of the response status code" | Confirmed | [Invocations](https://supabase.com/docs/guides/platform/manage-your-usage/edge-function-invocations) | Strangers' refused calls count too, so Supabase's figure can be higher than ours |
+| File storage, data transfer and function calls are counted for the "entire organization, independent of how many projects" are in it; the database size is per project. Two projects may be active, not counting paused ones | Confirmed 25 December 2026 | [Billing](https://supabase.com/docs/guides/platform/billing-on-supabase) | Another active project uses up the same limits, and the dashboard cannot see it. Look at Supabase's own usage page |
 | Data transfer is shown only in Supabase | Confirmed | [Usage page](https://supabase.com/dashboard/org/_/usage) | Linked from the dashboard's usage page |
 | Cron runs from every second to yearly; up to 8 jobs at once | Confirmed | [Cron](https://supabase.com/docs/guides/cron) | One-minute check is fine |
 | `pg_net` is in beta, asynchronous, 2 s default timeout, responses kept 6 hours | Confirmed | [pg_net](https://supabase.com/docs/guides/database/extensions/pg_net) | Treat a call as a nudge; the database row is the source of truth |
@@ -171,6 +172,6 @@ and media kept about 3 weeks (2 weeks planned ahead plus 7 days). These are calc
 Backups fetch each photo and video once, not every week.
 
 Storage passes 50% with a second brand posting at the same rate, or about three 50 MB videos a week.
-The free limits are shared by all brands. To keep 50% spare, new photos and videos should stay under about 130 MB a week in
+The free limits are shared by all brands, and by any other project in the same Supabase organization. To keep 50% spare, new photos and videos should stay under about 130 MB a week in
 total: egress is the first limit reached (4 fetches per file, 4.3 weeks a month, 2.5 GB, less about 0.3 GB for the rest).
 Ways to stay under: compress videos, upload closer to the publish date, or delete media sooner than 7 days.
