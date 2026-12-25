@@ -85,6 +85,10 @@ The Phase 5 tests attack the data API directly as well as the MCP endpoint, and 
 | Listing comments returns at most 50 per call, cannot filter by time, and leaves out replies unless asked for | Confirmed | [Comments](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-media/comments) | Phase 3 must ask for `replies` and follow pages |
 | Instagram replies attach to the top-level comment; hidden comments cannot be answered | Confirmed | [Replies](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-comment/replies) | The worker is given the parent comment's ID |
 | API calls per 24 hours: 4,800 × impressions (Instagram), 4,800 × engaged users (Page token) | Confirmed | [Rate limits](https://developers.facebook.com/docs/graph-api/overview/rate-limiting/) | A brand-new, quiet account may have almost no quota; back off using usage headers |
+| Standard Access is limited by who logs in: people "who have a role on the requesting app" | Confirmed 25 December 2026 | [Access levels](https://developers.facebook.com/docs/graph-api/overview/access-levels) | One owner can use one app for several of their own Pages |
+| `me/accounts` returns "a list of Pages you have a role on" | Confirmed 25 December 2026 | [Page tokens](https://developers.facebook.com/docs/pages/access-tokens) | One login should cover every business |
+| Whether that includes Pages in a different portfolio from the app's | Unconfirmed; not stated | Same pages | Tested in `META_SETUP.md`, step 6 |
+| Accessing "business data owned by other businesses" makes you a tech provider, with business verification and App Review | Confirmed 25 December 2026 | [Tech providers](https://developers.facebook.com/docs/development/release/tech-providers) | No client accounts |
 | New integrations are steered to "Unified Login", which needs a business portfolio | Confirmed | [Instagram overview](https://developers.facebook.com/documentation/instagram-platform/overview) | Facebook Login also works if Instagram is linked to a Page |
 
 Permissions used (listed with reasons in `META_SETUP.md`): `pages_show_list`, `pages_read_engagement`,
@@ -145,4 +149,6 @@ and media kept about 3 weeks (2 weeks planned ahead plus 7 days). These are calc
 Backups fetch each photo and video once, not every week.
 
 Storage passes 50% with a second brand posting at the same rate, or about three 50 MB videos a week.
+The free limits are shared by all brands. To keep 50% spare, new photos and videos should stay under about 130 MB a week in
+total: egress is the first limit reached (4 fetches per file, 4.3 weeks a month, 2.5 GB, less about 0.3 GB for the rest).
 Ways to stay under: compress videos, upload closer to the publish date, or delete media sooner than 7 days.

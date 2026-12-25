@@ -22,6 +22,9 @@ before Phase 3 is built. Everything here is free. If Meta asks for payment, stop
 
 Use a test Page and test Instagram account if you have them. The test makes one public post on each.
 
+**Several businesses:** use one Meta app for all of them, not one each. The same Facebook account needs full control of
+every Page. They must be your own businesses: working for clients brings Meta's business verification and App Review.
+
 ## 1. Put the legal page online
 
 Meta needs public privacy, terms and data-deletion links. They are in `legal.html`. Read it first and change
@@ -48,7 +51,7 @@ The dashboard itself will say "Not connected to a database yet". That is expecte
 3. **Use cases**: choose **Manage everything on your Page**. Also choose the Instagram use case for managing
    messages and content, if it is offered and not greyed out. Use cases cannot be removed later, so choose no others.
 4. **Business**: connect the business portfolio that holds your Page and Instagram account. If you have none,
-   choose **I don't want to connect a business portfolio yet**.
+   choose **I don't want to connect a business portfolio yet**. With several portfolios, choose your main business.
 5. Finish, then choose **Go to dashboard**.
 
 ## 3. Add only these permissions
@@ -103,8 +106,10 @@ Open the [Graph API Explorer](https://developers.facebook.com/tools/explorer). I
 **Facebook**
 
 1. Select your app, then **User or Page > Get User Access Token**. Add the eight permissions above, choose
-   **Generate Access Token**, and select only the Page and Instagram account you are testing.
-2. Set the method to GET, enter `me/accounts?fields=id,name`, and submit. Note the Page ID.
+   **Generate Access Token**, and select the Page and Instagram account you are testing. With several businesses, select
+   all of their Pages and Instagram accounts.
+2. Set the method to GET, enter `me/accounts?fields=id,name`, and submit. Every Page you selected should be listed. Note
+   the ID of the one you are testing.
 3. Under **User or Page**, select your Page.
 4. Set the method to POST, enter `PAGE_ID/feed`, add a parameter `message` with the value `Test post`, and submit.
 
@@ -114,6 +119,11 @@ Open the [Graph API Explorer](https://developers.facebook.com/tools/explorer). I
 2. POST `INSTAGRAM_ID/media` with `image_url` = `https://YOUR-SITE.vercel.app/test-image.jpg` and
    `caption` = `Test post`. Note the ID returned.
 3. Wait about 30 seconds. POST `INSTAGRAM_ID/media_publish` with `creation_id` = that ID.
+
+**Several business portfolios**
+
+Do both tests for your main business, and again for one Page and Instagram account that belong to a different portfolio.
+Meta's pages do not say whether one app may post for another portfolio's Page when the same person controls both.
 
 ## 7. Check as a stranger
 
@@ -128,6 +138,7 @@ You can see your own posts either way, so your own account proves nothing.
 
 - Facebook post: visible to a stranger, yes or no?
 - Instagram post: visible to a stranger, yes or no?
+- With several portfolios: did the second one work too, and was every Page listed in step 6?
 - Any step that failed, with the error text and any token removed.
 
 | Result | What happens next |
