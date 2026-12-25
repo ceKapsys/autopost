@@ -42,6 +42,7 @@ resume. Move or reject the ones you no longer want.
 | **Failed** | Read the reason, then choose **Fix and reschedule** |
 | **Late** | Something is paused, or an account needs reconnecting. If neither, look at **Edge Functions > publish-worker > Logs** in Supabase |
 | No new comments | **Edge Functions > comments-sync > Logs** |
+| **Actions > Deploy** failed on GitHub | Open the failed step. If it names a secret or says the token is not valid, repeat step 7 of [SETUP.md](SETUP.md). The previous version stays online |
 | Many things at once | Run `npm run check -- https://YOUR-SITE.vercel.app`. It names what is broken |
 
 ## Someone may have your login
@@ -128,9 +129,13 @@ npx supabase db push
 npx supabase functions deploy --no-verify-jwt
 ```
 
+The dashboard deploys by itself when `main` changes: see **Actions > Deploy** on GitHub. If you did not set that up, run:
+
 ```bash
 npx vercel --prod
 ```
+
+Then check it:
 
 ```bash
 npm run check -- https://YOUR-SITE.vercel.app
@@ -182,4 +187,5 @@ npx wrangler pages deploy dist --project-name YOUR-SITE --branch main
 ```
 
 The build uses the two values in `.env.local`. Then set the new address as **Site URL** in Supabase, update the three
-legal links in your Meta app, run the check with the new address, and delete the Vercel project.
+legal links in your Meta app, run the check with the new address, delete `.github/workflows/deploy.yml`, and delete the
+Vercel project and its token.

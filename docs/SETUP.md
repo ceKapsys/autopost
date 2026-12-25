@@ -94,32 +94,45 @@ This gives you an address you can open on your phone. Your dashboard login prote
 is for personal, non-commercial use. If this ever promotes a business, use Cloudflare instead (see the
 [runbook](RUNBOOK.md)).
 
-If you already did step 1 of [META_SETUP.md](META_SETUP.md), the project exists: skip the first command.
+If you connected Supabase through Vercel's integration, the build finds the address and the publishable key by itself,
+and ignores the passwords and secret keys the integration also adds. Make sure it is the same Supabase project you
+prepared in steps 1 to 6, and that its plan says $0.
 
-```bash
-npx vercel link
-```
-
-If you connected Supabase through Vercel's integration, skip the two `env add` commands: the build finds the address and
-the publishable key by itself, and ignores the passwords and secret keys the integration also adds. Make sure it is the
-same Supabase project you prepared in steps 1 to 6, and that its plan says $0.
-
-Otherwise, add the two values from `.env.local`. Each command asks for its value. Both are safe to publish; never enter a key
+Otherwise, add the two values from `.env.local` in the Vercel project under **Environment Variables**, for
+**Production**: `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Both are safe to publish; never enter a key
 that starts with `sb_secret_`.
 
-```bash
-npx vercel env add VITE_SUPABASE_URL --environment production
-```
+### Deploy by itself, from GitHub
 
-```bash
-npx vercel env add VITE_SUPABASE_PUBLISHABLE_KEY --environment production
-```
+The workflow in `.github/workflows/deploy.yml` tests every change on `main` and then puts it online. It is free while
+this repository is public. It needs three values, entered once:
+
+1. **Project ID** (`prj_...`): in Vercel, open the project, then **Settings > General**.
+2. **Team ID**: switch to your team, then **Settings > General**, near the bottom.
+3. **Token**: open <https://vercel.com/account/tokens> and create one. Under **Scope**, choose your team and then only
+   this project. Choose an expiration date and note it down. Vercel shows the token once.
+
+In GitHub, open the repository's **Settings > Secrets and variables > Actions > New repository secret** and add:
+
+| Name | Value |
+|---|---|
+| `VERCEL_PROJECT_ID` | The project ID |
+| `VERCEL_ORG_ID` | The team ID |
+| `VERCEL_TOKEN` | The token |
+
+Then open **Actions > Deploy > Run workflow**, or push a change to `main`. Vercel's own deployments on every commit are
+turned off in `vercel.json`, so nothing is deployed twice. When the token expires, the deploy fails: create a new one and
+replace the secret.
+
+### Or deploy from your computer
+
+The first time, this asks which project to use. Choose the existing one.
 
 ```bash
 npx vercel --prod
 ```
 
-A changed value only takes effect after you deploy again.
+Either way, a changed value only takes effect after you deploy again.
 
 Then, in Supabase, open **Authentication > URL Configuration** and set **Site URL** to your address, such as
 `https://YOUR-SITE.vercel.app`, with no slash at the end.
@@ -160,6 +173,7 @@ something goes wrong.
 | "This address is not on the allow list" | Step 3 was skipped or the address differs, or the email is not confirmed |
 | An approved post stays "Late" | Something is paused, the account is disconnected, or step 6 is incomplete. **Edge Functions > publish-worker > Logs** shows whether the worker ran |
 | "Check now" shows no new comments | See **Edge Functions > comments-sync > Logs**. An account is checked at most once a minute this way |
-| "Not connected to a database yet" on the live site | The values were added after the last deployment. Run `npx vercel --prod` again |
+| "Not connected to a database yet" on the live site | The values were added after the last deployment, or an old version is live. Run the **Deploy** workflow again |
+| Every deployment in Vercel says "Initial commit" | Vercel is building a copy it made of this repository. **Redeploy** repeats that old copy. Use the **Deploy** workflow, which always sends the newest code |
 | `npm run check` reports a hosting login | Use the address without random letters. If it still asks, see **Settings > Deployment Protection** in Vercel |
 | "Wrong email or password" | Check step 4.3; set a new password from **Authentication > Users** |
