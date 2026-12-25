@@ -177,4 +177,4 @@ Open **Settings > Claude > Disconnect Claude** in the dashboard. It works at onc
 | "Nothing was approved. This app cannot show the form" | The app you used cannot show it, or it was a scheduled task. Use a normal Claude chat or **Approvals** |
 | "Approving from Claude is turned off" | Step 6.1 |
 | "The website did not give the file" | The address needs a login, or shows a page instead of the file |
-| Claude plans too few posts in a day | On its own, Claude fills your weekly schedule. Add more times under **Settings > Accounts and weekly schedule** ("Every day" adds one to all seven days), or ask Claude for more posts and say at what times. There is no limit on posts in a day, except Instagram's own: 50 in 24 hours |
+| Claude plans too few posts in a day | On its own, Claude fills your weekly schedule. Add more times under **Settings > Accounts and weekly schedule** ("Every day" adds one to all seven days, and "Copy to other accounts" copies them all), or ask Claude for more posts and say at what times. There is no limit on posts in a day, except Instagram's own: 50 in 24 hours |
