@@ -9,9 +9,9 @@ Status: **Confirmed** = stated in official docs. **Conflict** = official pages d
 
 ## Decision
 
-The owner confirmed on 24 December 2026 that this deployment is for **personal use**, so the frontend goes to
-**Vercel Hobby**. If it is ever used to promote a business or paid service, move it to Cloudflare Pages first:
-the build is a plain static site and the Cloudflare headers file is already included.
+On 25 December 2026 the owner said PostPilot will serve **several businesses, all their own**. Vercel Hobby is for
+personal use only, so the dashboard moves to **Cloudflare Workers** (static files, free). The steps are in the
+[runbook](RUNBOOK.md#move-to-cloudflare). Until then it stays on Vercel, chosen on 24 December for personal use.
 
 ## Hosting
 
@@ -32,6 +32,14 @@ the build is a plain static site and the Cloudflare headers file is already incl
 | Hobby content may be used for AI model training unless opted out in settings | Confirmed | [Terms, section 3](https://vercel.com/legal/terms) | Opt out if Vercel is chosen |
 | Cloudflare's self-serve agreement allows companies and other entities; no non-commercial restriction found for free services | Confirmed (no restriction found) | [Terms](https://www.cloudflare.com/terms/) | Usable for business |
 | Cloudflare's plans page describes Free as "for personal or hobby projects that aren't business-critical" | Confirmed; reads as positioning, not a term of use | [Plans](https://www.cloudflare.com/plans/) | Accept that Free has no uptime promise |
+| "For new static sites and CLI deployments, use Workers Static Assets" instead of Pages | Confirmed 25 December 2026 | [Direct upload](https://developers.cloudflare.com/pages/get-started/direct-upload/) | Start on Workers, so there is no second move |
+| Workers: "Requests to static assets are free and unlimited"; 20,000 files, 25 MiB each | Confirmed 25 December 2026 | [Billing](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/), [limits](https://developers.cloudflare.com/workers/platform/limits/) | The dashboard has about 20 files and no server code |
+| `workers.dev` addresses are "intended for personal or hobby projects that aren't business-critical" | Confirmed 25 December 2026; advice, not a ban | [workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) | Fine for a private dashboard: posts are sent by Supabase even if it is down. Your own domain can be added later |
+| A custom domain on a Worker gets its DNS record and certificate automatically | Confirmed 25 December 2026; the price is not stated on the page | [Custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) | Use a name on a domain you already have there. Stop if it shows a price |
+| Whether a deploy keeps a domain that was added in the dashboard | Not stated; Wrangler 4.177.0's code changes only domains listed in `wrangler.jsonc` | Same page, and the tool's source | Leave domains out of `wrangler.jsonc` |
+| Whether a card is needed for the free plan | Not stated | [Create account](https://developers.cloudflare.com/fundamentals/account/create-account/) | Stop if one is demanded |
+| Removing Vercel's Supabase integration "deletes every project still in the Vercel-managed organization" | Confirmed 25 December 2026 | [Transfer](https://supabase.com/docs/guides/platform/project-transfer/vercel-marketplace) | Transfer the database first |
+| A transfer keeps the address, keys, users, files, functions and cron jobs; no downtime on the same plan | Confirmed 25 December 2026; Vault and the OAuth client are not mentioned | [What changes](https://supabase.com/docs/guides/platform/project-transfer/what-changes) | Run the check and test Claude afterwards |
 | Pages Free: 500 builds/month, 20,000 files, 25 MiB per file | Confirmed | [Pages limits](https://developers.cloudflare.com/pages/platform/limits/) | Ample for a static dashboard |
 
 ## Supabase Free
@@ -85,11 +93,47 @@ The Phase 5 tests attack the data API directly as well as the MCP endpoint, and 
 | Listing comments returns at most 50 per call, cannot filter by time, and leaves out replies unless asked for | Confirmed | [Comments](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-media/comments) | Phase 3 must ask for `replies` and follow pages |
 | Instagram replies attach to the top-level comment; hidden comments cannot be answered | Confirmed | [Replies](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-comment/replies) | The worker is given the parent comment's ID |
 | API calls per 24 hours: 4,800 × impressions (Instagram), 4,800 × engaged users (Page token) | Confirmed | [Rate limits](https://developers.facebook.com/docs/graph-api/overview/rate-limiting/) | A brand-new, quiet account may have almost no quota; back off using usage headers |
+| Standard Access is limited by who logs in: people "who have a role on the requesting app" | Confirmed 25 December 2026 | [Access levels](https://developers.facebook.com/docs/graph-api/overview/access-levels) | One owner can use one app for several of their own Pages |
+| `me/accounts` returns "a list of Pages you have a role on" | Confirmed 25 December 2026 | [Page tokens](https://developers.facebook.com/docs/pages/access-tokens) | One login should cover every business |
+| Whether that includes Pages in a different portfolio from the app's | Unconfirmed; not stated | Same pages | Tested in `META_SETUP.md`, step 6 |
+| Accessing "business data owned by other businesses" makes you a tech provider, with business verification and App Review | Confirmed 25 December 2026 | [Tech providers](https://developers.facebook.com/docs/development/release/tech-providers) | No client accounts |
 | New integrations are steered to "Unified Login", which needs a business portfolio | Confirmed | [Instagram overview](https://developers.facebook.com/documentation/instagram-platform/overview) | Facebook Login also works if Instagram is linked to a Page |
 
 Permissions used (listed with reasons in `META_SETUP.md`): `pages_show_list`, `pages_read_engagement`,
 `pages_manage_posts`, `pages_manage_engagement`, `pages_read_user_content`, `instagram_basic`,
 `instagram_content_publish`, `instagram_manage_comments`. Page video may also need `publish_video`.
+
+## Other platforms
+
+Checked 25 December 2026. None of these is built. PostPilot supports Facebook Pages and Instagram
+professional accounts only.
+
+| Platform | Fact | Source | Effect |
+|---|---|---|---|
+| Facebook personal profile | Creating a post on a person's feed: "You can't perform this operation on this endpoint" | [User feed](https://developers.facebook.com/docs/graph-api/reference/user/feed) | Not possible. Use a Page in your own name, or share by hand |
+| Instagram, your own account | Needs a professional account, "a business or creator"; Standard Access is enough for an account you manage | [Overview](https://developers.facebook.com/docs/instagram-platform/overview) | Works like a business account, linked to a Page |
+| Threads profile | An app tester can allow posting and replies "at any time", without App Review; 250 posts a day; access lasts 60 days and can be renewed | [Get started](https://developers.facebook.com/docs/threads/get-started), [overview](https://developers.facebook.com/docs/threads/overview) | Possible. From 22 March 2027 only for public profiles of adults |
+| YouTube | Since 2 November 2026, uploads from unverified projects "are no longer restricted to private viewing mode" | [Revision history](https://developers.google.com/youtube/v3/revision_history), [Audits](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits) | Possible without a review |
+| YouTube | 100 uploads a day; 10,000 other units a day, with 1 for reading comments and 50 for each reply | [Quota](https://developers.google.com/youtube/v3/determine_quota_cost) | Far above our use |
+| YouTube | "Personal mode apps do not require OAuth app verification", and only the Google account that made the app can sign in | [Google Cloud help](https://support.google.com/cloud/answer/15549945) | Fits one owner. Not stated: whether it works for every account type |
+| YouTube | Community posts are open to launch partners only until 2027 | [Revision history](https://developers.google.com/youtube/v3/revision_history) | Videos only |
+| YouTube | Cost or a card is not mentioned on the pages read | Same pages | Confirm before building |
+| LinkedIn profile | "Share on LinkedIn" gives `w_member_social` to every developer "without special approval" | [Access](https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access) | Possible for your own profile |
+| LinkedIn profile | `r_member_social` is closed: "We're not accepting access requests" | [Community Management](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-overview) | Comments cannot be read |
+| LinkedIn | Access lasts 60 days; automatic renewal is described for approved partners only | [Refresh tokens](https://learn.microsoft.com/en-us/linkedin/shared/authentication/programmatic-refresh-tokens) | Reconnect by hand every 60 days |
+| LinkedIn Page | Needs a vetted app: "registered legal organizations for commercial use cases only", with a business email, website and privacy policy | [App review](https://learn.microsoft.com/en-us/linkedin/marketing/community-management-app-review) | An application with no certain result. Commercial use also rules out Vercel Hobby |
+| TikTok | Not acceptable: "A utility tool to help upload contents to the account(s) you or your team manages" | [Sharing guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines) | Rules out this tool |
+| TikTok | "Apps must not be for private or personal use"; until an audit, posts are private | [App review](https://developers.tiktok.com/doc/app-review-guidelines), [Get started](https://developers.tiktok.com/doc/content-posting-api-get-started) | Post by hand in the TikTok app |
+
+## Ads
+
+Checked 25 December 2026. Not part of PostPilot: see [ADS_SETUP.md](ADS_SETUP.md).
+
+| Fact | Source | Effect |
+|---|---|---|
+| Meta's ads connector works in Claude "without creating a Meta app" | [Help](https://www.facebook.com/business/help/1456422242197840) | Use it instead of building ads into PostPilot |
+| New work is saved as a draft for review, and Meta enforces blocks and budget ceilings per ad account | Same page | Approval and limits do not depend on Claude |
+| The free tier for ads in your own app is "For development only. Not for production apps running for live advertisers"; the next tier needs App Review | [Authorization](https://developers.facebook.com/documentation/ads-commerce/marketing-api/get-started/authorization) | A second reason not to build it |
 
 ## Claude
 
@@ -127,4 +171,6 @@ and media kept about 3 weeks (2 weeks planned ahead plus 7 days). These are calc
 Backups fetch each photo and video once, not every week.
 
 Storage passes 50% with a second brand posting at the same rate, or about three 50 MB videos a week.
+The free limits are shared by all brands. To keep 50% spare, new photos and videos should stay under about 130 MB a week in
+total: egress is the first limit reached (4 fetches per file, 4.3 weeks a month, 2.5 GB, less about 0.3 GB for the rest).
 Ways to stay under: compress videos, upload closer to the publish date, or delete media sooner than 7 days.

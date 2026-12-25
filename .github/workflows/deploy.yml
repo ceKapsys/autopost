@@ -1,5 +1,6 @@
-# Puts every change on main online, after the tests pass. Setup: docs/SETUP.md, step 7.
-# Vercel builds the site itself, so the database password and keys stored there never reach this public log.
+# Puts every change on main online, after the tests pass.
+# It goes to Cloudflare once the repository variable CLOUDFLARE_ACCOUNT_ID exists (docs/RUNBOOK.md), and to Vercel
+# until then (docs/SETUP.md, step 7). Vercel builds the site itself, so the secrets stored there never reach this log.
 name: Deploy
 
 on:
@@ -26,12 +27,60 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm test
+      # Both values are public: every visitor's browser receives them.
+      - name: Check the database address and public key
+        if: vars.CLOUDFLARE_ACCOUNT_ID != ''
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          for name in VITE_SUPABASE_URL VITE_SUPABASE_PUBLISHABLE_KEY; do
+            if [ -z "${!name}" ]; then echo "::error::Add the repository variable $name. See docs/RUNBOOK.md, Move to Cloudflare."; missing=1; fi
+          done
+          [ -z "$missing" ]
       - run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: vars.CLOUDFLARE_ACCOUNT_ID != ''
+        with:
+          name: site
+          path: dist
+          if-no-files-found: error
+          retention-days: 1
 
-  # A separate machine that installs none of the project's packages, because this one holds the token.
-  deploy:
+  # Each deploy job is a separate machine that installs none of the project's packages, because it holds a token.
+  cloudflare:
     needs: test
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WRANGLER_SEND_METRICS: false
+    steps:
+      - name: Check that the token is set
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Add the repository secret CLOUDFLARE_API_TOKEN. See docs/RUNBOOK.md, Move to Cloudflare."; exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: dist
+      - run: npx --yes wrangler@4.177.0 deploy
+
+  vercel:
+    needs: test
+    if: github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID == ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

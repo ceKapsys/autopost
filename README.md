@@ -6,6 +6,7 @@ professional accounts. Claude drafts through a connector; a person approves ever
 - [Setup](docs/SETUP.md)
 - [Meta setup and visibility test](docs/META_SETUP.md)
 - [Connect Claude and set up the four tasks](docs/DUET_SETUP.md)
+- [Ads, through Meta's own connector](docs/ADS_SETUP.md)
 - [Runbook: weekly routine, emergencies, restoring](docs/RUNBOOK.md)
 - [Limits and platform facts](docs/LIMITS.md)
 

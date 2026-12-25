@@ -42,7 +42,7 @@ resume. Move or reject the ones you no longer want.
 | **Failed** | Read the reason, then choose **Fix and reschedule** |
 | **Late** | Something is paused, or an account needs reconnecting. If neither, look at **Edge Functions > publish-worker > Logs** in Supabase |
 | No new comments | **Edge Functions > comments-sync > Logs** |
-| **Actions > Deploy** failed on GitHub | Open the failed step. If it names a secret or says the token is not valid, repeat step 7 of [SETUP.md](SETUP.md). The previous version stays online |
+| **Actions > Deploy** failed on GitHub | Open the failed step. If it names a secret or variable, or says the token is not valid, repeat step 3 of [Move to Cloudflare](#move-to-cloudflare), or step 7 of [SETUP.md](SETUP.md) on Vercel. The previous version stays online |
 | Many things at once | Run `npm run check -- https://YOUR-SITE.vercel.app`. It names what is broken |
 
 ## Someone may have your login
@@ -105,7 +105,7 @@ projects. Do this too if you only want to practise, then delete the practice pro
    out after the backup was made. Restored posts carry a note and must be approved one by one. **Look at the account
    first**, then approve or reject each one.
 6. Reconnect your real accounts. Tokens are never in a backup.
-7. If you are moving for good: replace both values in Vercel, deploy, set the Site URL and connect Claude (steps 7 to 9
+7. If you are moving for good: replace both values in GitHub (Cloudflare) or Vercel, deploy, set the Site URL and connect Claude (steps 7 to 9
    of SETUP.md). To replace a value, add `--force` to the `npx vercel env add` command.
 8. Turn automatic replies back on in Settings, then press **Resume**.
 
@@ -122,7 +122,7 @@ npm install
 ```
 
 ```bash
-npx supabase db push
+npx supabase db push --remote
 ```
 
 ```bash
@@ -141,7 +141,8 @@ Then check it:
 npm run check -- https://YOUR-SITE.vercel.app
 ```
 
-If the new dashboard misbehaves, go back to the previous one. This does not undo database changes.
+If the new dashboard misbehaves, go back to the previous one. This does not undo database changes. On Cloudflare, see the
+end of [Move to Cloudflare](#move-to-cloudflare). On Vercel:
 
 ```bash
 npx vercel rollback
@@ -168,24 +169,54 @@ Do not add a card or upgrade to get past a limit unless you decide to pay. Nothi
 
 ## Move to Cloudflare
 
-Do this before using the dashboard for a business. The files are the same; only the host changes.
+Do this before using the dashboard for a business. Cloudflare's free plan has no rule against it. Vercel keeps working
+until step 3, and your posts, login and Claude connection stay in Supabase.
 
-```bash
-npm run build
-```
+> **Do not delete anything in Vercel, and do not remove its Supabase integration, before step 5 is done.** Removing the
+> integration deletes every database that is still inside it.
 
-```bash
-npx wrangler login
-```
+**1. Back up.** Run `npm run backup`.
 
-```bash
-npx wrangler pages project create YOUR-SITE --production-branch main
-```
+**2. Prepare Cloudflare.** Use a free account at <https://dash.cloudflare.com/sign-up>. If it insists on a card, stop.
 
-```bash
-npx wrangler pages deploy dist --project-name YOUR-SITE --branch main
-```
+1. Open **Workers & Pages**. Next to **Your subdomain**, check the name or choose a short one. The first address will be
+   `https://postpilot.YOUR-NAME.workers.dev`. Do not choose **Create Worker**: GitHub creates it in step 3.
+2. On the same page, under **Account Details**, copy the **Account ID**.
+3. Open **Manage account > Account API tokens > Create Token**. Choose the ready-made **Edit Cloudflare Workers**, limit
+   it to this account and, if it asks for a zone, to one domain. Cloudflare shows the token once.
 
-The build uses the two values in `.env.local`. Then set the new address as **Site URL** in Supabase, update the three
-legal links in your Meta app, run the check with the new address, delete `.github/workflows/deploy.yml`, and delete the
-Vercel project and its token.
+**3. Tell GitHub.** In the repository, open **Settings > Secrets and variables > Actions**.
+
+| Tab | Name | Value |
+|---|---|---|
+| Secrets | `CLOUDFLARE_API_TOKEN` | The token |
+| Variables | `VITE_SUPABASE_URL` | Your project URL, as in `.env.local` |
+| Variables | `VITE_SUPABASE_PUBLISHABLE_KEY` | The publishable key (`sb_publishable_...`), never a secret key |
+| Variables | `CLOUDFLARE_ACCOUNT_ID` | The account ID. Add this one last: it switches the deploys to Cloudflare |
+
+Then run **Actions > Deploy > Run workflow**. The last step of the **cloudflare** job shows the address.
+
+**4. Switch to the new address.**
+
+If a domain of yours is in the same Cloudflare account, use it, so that the address never changes again: open **Workers &
+Pages > postpilot > Settings > Domains & Routes > Add > Custom Domain** and enter a new name such as
+`postpilot.YOUR-DOMAIN.com`. Cloudflare makes the DNS record and certificate. Use that address below.
+
+1. In Supabase, set **Authentication > URL Configuration > Site URL** to the address, with no slash at the end.
+2. Run `npm run check -- https://YOUR-ADDRESS`. Every line should say `ok`.
+3. Sign in there on your phone and add it to your home screen.
+4. In your Meta app, change the three legal links under **App settings > Basic**.
+
+**5. Take the database out of Vercel.** Only needed if it was made through Vercel's Supabase integration. The address,
+keys, data and functions stay the same, and there is no downtime between two Free organizations.
+
+1. In [Supabase](https://supabase.com/dashboard), create an organization on the **Free** plan with the same login.
+2. Open the project's **Settings > General > Transfer project** and choose that organization. Read what it says will
+   change. If it names a cost or something it will remove, stop and ask.
+3. Check that the project now appears under your own organization. Then run the check from step 4 again, and ask Claude
+   to list your brands. If Claude asks you to sign in, connect it again from [DUET_SETUP.md](DUET_SETUP.md), step 3.
+
+**6. Clean up.** Only when step 5 is confirmed: delete the Vercel project, its token, and the three `VERCEL_` secrets in
+GitHub.
+
+To go back to an earlier version later: **Workers & Pages > postpilot > Deployments**, the three dots, **Rollback**.

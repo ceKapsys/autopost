@@ -8,7 +8,7 @@ client ID, which is not a password. Never paste a password, secret key or token 
 ## 1. Update Supabase
 
 ```bash
-npx supabase db push
+npx supabase db push --remote
 ```
 
 ```bash

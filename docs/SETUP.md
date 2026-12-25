@@ -25,10 +25,12 @@ npx supabase link
 ```
 
 ```bash
-npx supabase db push
+npx supabase db push --remote
 ```
 
 `login` opens your browser. `link` lets you pick the project; if a database password is requested, type it there.
+`--remote` is needed: without it, the last command looks for a database on your own computer. It names the project and
+lists seven files before it changes anything.
 
 ## 3. Allow your email address
 
@@ -73,6 +75,7 @@ npx supabase functions deploy --no-verify-jwt
 ```
 
 The flag lets the timer and Claude reach them. Each function then checks its caller itself and refuses strangers.
+If it asks for Docker, add `--use-api` to the end of the command.
 
 In **SQL Editor**, tell the timer where the workers are. Use your own project URL, with no slash at the end:
 
@@ -91,8 +94,8 @@ To try comments, add an FAQ rule in Settings, open **Comments > Try it with a te
 ## 7. Put the dashboard online
 
 This gives you an address you can open on your phone. Your dashboard login protects it. Vercel's free **Hobby** plan
-is for personal, non-commercial use. If this ever promotes a business, use Cloudflare instead (see the
-[runbook](RUNBOOK.md)).
+is for personal, non-commercial use. **For a business, use Cloudflare instead**, which is also free: follow
+[Move to Cloudflare](RUNBOOK.md#move-to-cloudflare) and skip the rest of this step.
 
 If you connected Supabase through Vercel's integration, the build finds the address and the publishable key by itself,
 and ignores the passwords and secret keys the integration also adds. Make sure it is the same Supabase project you
