@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('./lib/supabase', async () => {
   const query = (table: string) => {
-    let change: Record<string, unknown> | undefined
+    let change: Record<string, unknown> | undefined, removing = false
     const result = () => {
       if (state.fail === table) return { data: null, count: null, error: { message: 'Boom' } }
       if (change) { state.updates.push(change); Object.assign(state, change) }
@@ -20,9 +20,12 @@ vi.mock('./lib/supabase', async () => {
     const q: any = new Proxy({}, {
       get: (_t, k) => {
         if (k === 'then') return (ok: any, no: any) => Promise.resolve(result()).then(ok, no)
-        return (arg: any) => {
+        return (...args: any[]) => {
+          const [arg] = args
           if (k === 'update') change = arg
           if (k === 'insert') state.calls.push(['insert', table, arg])
+          if (k === 'delete') removing = true
+          if (k === 'in' && (change || removing)) state.calls.push([removing ? 'delete' : 'update', table, args[1]])
           return q
         }
       },
@@ -236,6 +239,31 @@ it('adds a second posting time to every day at once, and skips days that have it
   await userEvent.click(screen.getByRole('button', { name: 'Add time' }))
   await waitFor(() => expect(state.calls).toContainEqual(['insert', 'schedule_slots',
     [0, 1, 3, 4, 5, 6].map(weekday => ({ account_id: 'a', weekday, local_time: '13:00' }))]))
+})
+
+it('copies the posting times of one account to others, and removes the times they had', async () => {
+  const slot = (id: string, weekday: number, local_time: string, active = true) => ({ id, weekday, local_time, active })
+  const account = (id: string, name: string, brand: string, schedule_slots: unknown[]) => ({ id, name, platform: 'facebook', status: 'active',
+    is_test: false, token_expires_at: null, brands: { id: brand, name: brand }, schedule_slots })
+  state.rows = {
+    brands: [{ id: 'Shop', name: 'Shop', timezone: 'Asia/Dhaka', languages: ['bn'], voice_notes: '' }],
+    accounts: [
+      account('a', 'Page', 'Shop', [slot('1', 1, '09:00:00'), slot('2', 2, '12:00:00'), slot('3', 3, '15:00:00', false)]),
+      account('b', 'Clinic', 'Health', [slot('4', 1, '09:00:00', false), slot('5', 6, '20:40:00')]),
+    ],
+  }
+  open('/settings')
+  await userEvent.click(within(await screen.findByRole('region', { name: 'Page' })).getByRole('button', { name: 'Copy to other accounts' }))
+  const box = within(await screen.findByRole('alertdialog', { name: 'Copy the schedule of Page' }))
+  expect(box.getByText(/its 2 posting times a week/)).toBeTruthy()
+  expect((box.getByRole('button', { name: 'Copy' }) as HTMLButtonElement).disabled).toBe(true)
+  await userEvent.click(within(await box.findByRole('group', { name: 'Health' })).getByRole('checkbox', { name: /Clinic.*1 time now/ }))
+  await userEvent.click(box.getByRole('button', { name: 'Copy to 1 account' }))
+  expect(await screen.findByText('Schedule copied')).toBeTruthy()
+  expect(state.calls).toEqual([
+    ['insert', 'schedule_slots', [{ account_id: 'b', weekday: 2, local_time: '12:00:00' }]],
+    ['update', 'schedule_slots', ['4']], ['delete', 'schedule_slots', ['5']],
+  ])
 })
 
 const MB = 1024 ** 2

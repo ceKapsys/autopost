@@ -1,7 +1,12 @@
 import { cn } from 'cn'
-import { Plus } from 'lucide-react'
-import type { FormEvent } from 'react'
+import { Copy, Plus } from 'lucide-react'
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
+  AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
@@ -11,13 +16,29 @@ import { formatDay, timeInZone } from '../lib/time'
 import { type Account, type Platform, PLATFORM } from '../lib/types'
 import { useAction } from '../lib/useAction'
 import { useLoad } from '../lib/useLoad'
-import { Confirm, Empty, ErrorNote, Loaded, Note } from '../ui'
+import { Confirm, Empty, ErrorNote, Loaded, Note, say } from '../ui'
 import { ConnectButton } from './Connect'
 
 type Slot = { id: string; weekday: number; local_time: string; active: boolean }
 type Row = Account & { token_expires_at: string | null; schedule_slots: Slot[] }
+type Other = Pick<Row, 'id' | 'name' | 'platform' | 'is_test' | 'schedule_slots'> & { brands: { id: string; name: string } }
 // 3 January 2027 is a Sunday, day 0.
 const DAYS = Array.from({ length: 7 }, (_, i) => formatDay(`2027-01-0${3 + i}`, { weekday: 'long' }))
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+const inUse = (a: { schedule_slots: Slot[] }) => a.schedule_slots.filter(s => s.active)
+
+/** Gives an account the same posting times. New times go in before old ones go, so a lost connection never leaves it empty. */
+async function copyTimes(times: Slot[], to: Other) {
+  const table = () => supabase.from('schedule_slots')
+  const same = (a: Slot) => (b: Slot) => a.weekday === b.weekday && a.local_time === b.local_time
+  const missing = times.filter(t => !to.schedule_slots.some(same(t)))
+  const off = to.schedule_slots.filter(s => !s.active && times.some(same(s))).map(s => s.id)
+  const extra = to.schedule_slots.filter(s => !times.some(same(s))).map(s => s.id)
+  if (missing.length) await run(table().insert(missing.map(({ weekday, local_time }) => ({ account_id: to.id, weekday, local_time }))).select('id'))
+  if (off.length) await run(table().update({ active: true }).in('id', off).select('id'))
+  if (extra.length) await run(table().delete().in('id', extra).select('id'))
+}
 
 export function Accounts({ brandId }: { brandId: string }) {
   const load = useLoad(() => run(supabase.from('accounts')
@@ -100,11 +121,17 @@ function AccountRow({ account: a, reload }: { account: Row; reload: () => Promis
           )
         })}
       </ul>
-      <form className="flex items-center gap-2 max-md:grid max-md:grid-cols-2" onSubmit={addSlot}>
-        <NativeSelect wrapperClassName="md:w-40" name="weekday" aria-label="Day"><option value="all">Every day</option>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</NativeSelect>
-        <Input className="md:w-36" name="time" type="time" aria-label="Time" defaultValue="20:00" required />
-        <Button variant="outline" className="max-md:col-span-2" disabled={busy}><Plus aria-hidden />Add time</Button>
-      </form>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <form className="flex items-center gap-2 max-md:grid max-md:w-full max-md:grid-cols-2" onSubmit={addSlot}>
+          <NativeSelect wrapperClassName="md:w-40" name="weekday" aria-label="Day"><option value="all">Every day</option>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</NativeSelect>
+          <Input className="md:w-36" name="time" type="time" aria-label="Time" defaultValue="20:00" required />
+          <Button variant="outline" className="max-md:col-span-2" disabled={busy}><Plus aria-hidden />Add time</Button>
+        </form>
+        <CopyTimes from={a} busy={busy} copy={to => void act(async () => {
+          for (const other of to) await copyTimes(inUse(a), other)
+          say('Schedule copied', `To ${to.map(o => o.name).join(', ')}.`)
+        }).then(reload)} />
+      </div>
       {error && <ErrorNote text={error} />}
     </section>
   )
@@ -130,3 +157,73 @@ function Time({ slot: s, day, busy, change }: {
     </DropdownMenu>
   )
 }
+
+/** Asks which accounts, of any brand, get the posting times of this one. */
+function CopyTimes({ from, busy, copy }: { from: Row; busy: boolean; copy: (to: Other[]) => void }) {
+  const [picked, pick] = useState<Other[]>([])
+  const times = inUse(from).length
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button variant="outline" className="max-md:w-full" disabled={busy || !times}><Copy aria-hidden />Copy to other accounts</Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Copy the schedule of {from.name}</AlertDialogTitle>
+          <AlertDialogDescription className="text-pretty">
+            The accounts you choose get its {plural(times, 'posting time')} a week. Their own times are replaced. Posts already planned stay as they are.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <Others from={from.id} picked={picked} pick={pick} />
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction disabled={!picked.length} onClick={() => copy(picked)}>
+            {picked.length ? `Copy to ${plural(picked.length, 'account')}` : 'Copy'}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
+/** Mounted each time the question opens, so it starts empty and knows the times as they are now. */
+function Others({ from, picked, pick }: { from: string; picked: Other[]; pick: (to: Other[]) => void }) {
+  const load = useLoad(() => run(supabase.from('accounts')
+    .select('id, name, platform, is_test, brands!inner(id, name), schedule_slots(id, weekday, local_time, active)')
+    .neq('id', from).neq('status', 'disconnected').order('platform').order('name').overrideTypes<Other[], { merge: false }>()))
+  useEffect(() => pick([]), [pick])
+  const has = (o: Other) => picked.some(p => p.id === o.id)
+
+  return (
+    <Loaded load={load} lines={1}>
+      {others => {
+        if (!others.length) return <Empty title="No other accounts yet">Connect another one first.</Empty>
+        const brands = [...new Map(others.map(o => [o.brands.id, o.brands.name]))].sort((a, b) => a[1].localeCompare(b[1]))
+        const all = picked.length === others.length
+        return (
+          <div className="-mx-2 max-h-[50dvh] space-y-3 overflow-y-auto px-2">
+            {others.length > 1 && (
+              <Choice checked={all} onChange={() => pick(all ? [] : others)}>All accounts</Choice>
+            )}
+            {brands.map(([id, name]) => (
+              <div key={id} role="group" aria-label={name}>
+                <p className="text-sm text-muted-foreground">{name}</p>
+                {others.filter(o => o.brands.id === id).map(o => (
+                  <Choice key={o.id} checked={has(o)} onChange={() => pick(has(o) ? picked.filter(p => p.id !== o.id) : [...picked, o])}>
+                    <PlatformMark platform={o.platform} className="size-5" />
+                    <span className="min-w-0 flex-1 truncate">{o.name}{o.is_test && ' (test)'}</span>
+                    <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{plural(inUse(o).length, 'time')} now</span>
+                  </Choice>
+                ))}
+              </div>
+            ))}
+          </div>
+        )
+      }}
+    </Loaded>
+  )
+}
+
+const Choice = ({ checked, onChange, children }: { checked: boolean; onChange: () => void; children: ReactNode }) => (
+  <label className="flex min-h-11 cursor-pointer items-center gap-3"><Checkbox checked={checked} onCheckedChange={onChange} />{children}</label>
+)
