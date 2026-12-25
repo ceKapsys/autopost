@@ -39,7 +39,8 @@ export function App() {
     return (
       <Page title={APP_NAME}>
         <Empty title="Not connected to a database yet">
-          Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY, then rebuild. The steps are in docs/SETUP.md.
+          Connect Supabase in Vercel, or set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY. Then deploy again:
+          a new value only takes effect in a new deployment. The steps are in docs/SETUP.md.
         </Empty>
       </Page>
     )

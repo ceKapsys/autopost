@@ -90,8 +90,9 @@ To try comments, add an FAQ rule in Settings, open **Comments > Try it with a te
 
 ## 7. Put the dashboard online
 
-This gives you an address you can open on your phone. Your dashboard login protects it. Vercel's free **Hobby** plan is for personal,
-non-commercial use. If this ever promotes a business, use Cloudflare instead (see the [runbook](RUNBOOK.md)).
+This gives you an address you can open on your phone. Your dashboard login protects it. Vercel's free **Hobby** plan
+is for personal, non-commercial use. If this ever promotes a business, use Cloudflare instead (see the
+[runbook](RUNBOOK.md)).
 
 If you already did step 1 of [META_SETUP.md](META_SETUP.md), the project exists: skip the first command.
 
@@ -99,7 +100,11 @@ If you already did step 1 of [META_SETUP.md](META_SETUP.md), the project exists:
 npx vercel link
 ```
 
-Add the two values from `.env.local`. Each command asks for its value. Both are safe to publish; never enter a key
+If you connected Supabase through Vercel's integration, skip the two `env add` commands: the build finds the address and
+the publishable key by itself, and ignores the passwords and secret keys the integration also adds. Make sure it is the
+same Supabase project you prepared in steps 1 to 6, and that its plan says $0.
+
+Otherwise, add the two values from `.env.local`. Each command asks for its value. Both are safe to publish; never enter a key
 that starts with `sb_secret_`.
 
 ```bash
@@ -155,5 +160,6 @@ something goes wrong.
 | "This address is not on the allow list" | Step 3 was skipped or the address differs, or the email is not confirmed |
 | An approved post stays "Late" | Something is paused, the account is disconnected, or step 6 is incomplete. **Edge Functions > publish-worker > Logs** shows whether the worker ran |
 | "Check now" shows no new comments | See **Edge Functions > comments-sync > Logs**. An account is checked at most once a minute this way |
+| "Not connected to a database yet" on the live site | The values were added after the last deployment. Run `npx vercel --prod` again |
 | `npm run check` reports a hosting login | Use the address without random letters. If it still asks, see **Settings > Deployment Protection** in Vercel |
 | "Wrong email or password" | Check step 4.3; set a new password from **Authentication > Users** |

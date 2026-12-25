@@ -1,14 +1,15 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
+import { publicEnv } from './scripts/public-env'
 import { APP_NAME } from './src/config'
 
 export default defineConfig(({ mode }) => {
-  // Every VITE_ value ends up in the browser.
-  if (Object.values(loadEnv(mode, process.cwd())).some(v => v.startsWith('sb_secret_'))) {
-    throw new Error('A VITE_ value holds a secret key (sb_secret_...). Use the publishable key instead.')
-  }
+  const env = publicEnv(loadEnv(mode, process.cwd(), ''))
+  const missing = Object.entries(env).filter(([, value]) => !value).map(([name]) => name)
+  if (missing.length) console.warn(`Not connected to a database: ${missing.join(' and ')} not found. See docs/SETUP.md, step 7.`)
   return {
+    define: Object.fromEntries(Object.entries(env).map(([name, value]) => [`import.meta.env.${name}`, JSON.stringify(value)])),
     build: { rollupOptions: { input: ['index.html', 'legal.html'] } },
     plugins: [
       react(),
