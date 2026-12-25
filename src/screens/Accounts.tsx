@@ -62,10 +62,10 @@ function AccountRow({ account: a, reload }: { account: Row; reload: () => Promis
   function addSlot(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    const weekday = Number(f.get('weekday'))
     const local_time = String(f.get('time'))
-    if (a.schedule_slots.some(s => s.weekday === weekday && s.local_time.startsWith(local_time))) return
-    void change(slots.insert({ account_id: a.id, weekday, local_time }).select('id'))
+    const days = (f.get('weekday') === 'all' ? DAYS.map((_, i) => i) : [Number(f.get('weekday'))])
+      .filter(d => !a.schedule_slots.some(s => s.weekday === d && s.local_time.startsWith(local_time)))
+    if (days.length) void change(slots.insert(days.map(weekday => ({ account_id: a.id, weekday, local_time }))).select('id'))
   }
   const disconnect = () => void change(supabase.rpc('disconnect_account', { p_account: a.id }))
 
@@ -101,7 +101,7 @@ function AccountRow({ account: a, reload }: { account: Row; reload: () => Promis
         })}
       </ul>
       <form className="flex items-center gap-2 max-md:grid max-md:grid-cols-2" onSubmit={addSlot}>
-        <NativeSelect wrapperClassName="md:w-40" name="weekday" aria-label="Day">{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</NativeSelect>
+        <NativeSelect wrapperClassName="md:w-40" name="weekday" aria-label="Day"><option value="all">Every day</option>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</NativeSelect>
         <Input className="md:w-36" name="time" type="time" aria-label="Time" defaultValue="20:00" required />
         <Button variant="outline" className="max-md:col-span-2" disabled={busy}><Plus aria-hidden />Add time</Button>
       </form>

@@ -397,6 +397,9 @@ describe('schedule slots', () => {
     }
     await save({ targets: [{ account_id: fb, final_text: 'a', scheduled_at: slots[1] }] })
     expect((await free()).map(Number)).toEqual(slots.filter((_, i) => i !== 1).map(Number))
+    // A post near a time in the schedule does not take it: posts need no gap between them.
+    await save({ targets: [{ account_id: fb, final_text: 'b', scheduled_at: new Date(+slots[0] + 5 * 60e3) }] })
+    expect((await free())[0]).toEqual(slots[0])
   })
 
   it('keeps the local time across a clock change', async () => {

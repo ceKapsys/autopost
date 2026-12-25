@@ -20,7 +20,11 @@ vi.mock('./lib/supabase', async () => {
     const q: any = new Proxy({}, {
       get: (_t, k) => {
         if (k === 'then') return (ok: any, no: any) => Promise.resolve(result()).then(ok, no)
-        return (arg: any) => { if (k === 'update') change = arg; return q }
+        return (arg: any) => {
+          if (k === 'update') change = arg
+          if (k === 'insert') state.calls.push(['insert', table, arg])
+          return q
+        }
       },
     })
     return q
@@ -216,6 +220,22 @@ it('shows the Claude connection and disconnects it', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Disconnect Claude' }))
   expect(state.calls).toContainEqual(['revoke', { clientId: 'c1' }])
   expect(await screen.findByText(/^Not connected/)).toBeTruthy()
+})
+
+it('adds a second posting time to every day at once, and skips days that have it', async () => {
+  state.rows = {
+    brands: [{ id: 'b', name: 'Shop', timezone: 'Asia/Dhaka', languages: ['bn'], voice_notes: '' }],
+    accounts: [{ id: 'a', name: 'Page', platform: 'facebook', status: 'active', is_test: false, token_expires_at: null,
+      schedule_slots: [{ id: 's', weekday: 2, local_time: '13:00:00', active: true }, { id: 't', weekday: 0, local_time: '20:10:00', active: true }] }],
+  }
+  open('/settings')
+  const day = await screen.findByRole('combobox', { name: 'Day' }) as HTMLSelectElement
+  expect(day.value).toBe('all')
+  await userEvent.clear(screen.getByLabelText('Time'))
+  await userEvent.type(screen.getByLabelText('Time'), '13:00')
+  await userEvent.click(screen.getByRole('button', { name: 'Add time' }))
+  await waitFor(() => expect(state.calls).toContainEqual(['insert', 'schedule_slots',
+    [0, 1, 3, 4, 5, 6].map(weekday => ({ account_id: 'a', weekday, local_time: '13:00' }))]))
 })
 
 const MB = 1024 ** 2

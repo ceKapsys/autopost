@@ -10,3 +10,6 @@
 - Files are private now, and open only through links that stop working.
 - MOV videos are accepted, and a video's index is moved to the front, as Instagram asks.
 - Needs the migration `20261230001200_version_media.sql` and all functions deployed again.
+- **Any number of posts in a day, on every platform.** Claude may propose any time, not only a free slot, and posts need no
+  gap between them. Settings can add a posting time to every day at once. Needs the migration
+  `20261231001300_any_time.sql` and the `mcp` function deployed again.
