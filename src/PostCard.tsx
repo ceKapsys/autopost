@@ -1,18 +1,21 @@
+import { cn } from 'cn'
+import { Sparkles } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Badge } from '@/components/ui/badge'
+import { PlatformMark } from '@/components/PlatformMark'
+import { Postmark } from '@/components/Postmark'
 import { type Media, mediaUrl } from './lib/media'
-import { formatInZone } from './lib/time'
-import { media, PLATFORM, STATUS, type Status, type Target } from './lib/types'
+import { media, STATUS, type Status, type Target } from './lib/types'
+import { Note } from './ui'
 
-export function Badge({ status }: { status: Status }) {
-  const s = STATUS[status]
-  return <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-sm font-medium ${s.style}`}>{s.label}</span>
-}
+export const StatusBadge = ({ status }: { status: Status }) =>
+  <Badge className={cn('px-2.5 py-1 text-[13px] leading-none', STATUS[status].style)}>{STATUS[status].label}</Badge>
 
-export function Thumb({ item, className = 'size-20' }: { item: Media; className?: string }) {
-  const box = `${className} rounded-lg border border-line bg-page object-cover`
-  if (item.removed_at) return <span className={`${box} grid place-items-center text-center text-xs text-muted`}>Deleted</span>
+export function Thumb({ item, className = 'size-20', playable }: { item: Media; className?: string; playable?: boolean }) {
+  const box = cn('rounded-lg bg-muted object-cover outline-1 -outline-offset-1 outline-black/10', className)
+  if (item.removed_at) return <span className={cn(box, 'grid place-items-center text-center text-xs text-muted-foreground')}>Deleted</span>
   return item.mime_type === 'video/mp4'
-    ? <video className={box} src={mediaUrl(item.storage_path)} preload="metadata" muted controls={!className.includes('size-')} aria-label={item.alt_text || 'Video'} />
+    ? <video className={box} src={mediaUrl(item.storage_path)} preload="metadata" muted controls={playable} aria-label={item.alt_text || 'Video'} />
     : <img className={box} src={mediaUrl(item.storage_path)} alt={item.alt_text} loading="lazy" />
 }
 
@@ -20,30 +23,48 @@ export const isLate = (t: Target) =>
   t.status === 'approved' && !t.by_hand && !!t.scheduled_at && Date.parse(t.scheduled_at) < Date.now() - 5 * 60_000
 
 /** Everything that would be published, with nothing cut off. */
-export function PostCard({ target: t, select, children }: { target: Target; select?: ReactNode; children?: ReactNode }) {
+export function PostCard({ target: t, select, stamped, children }: { target: Target; select?: ReactNode; stamped?: boolean; children?: ReactNode }) {
   const items = media(t)
+  const status = stamped ? 'approved' : t.status
   return (
-    <article className="card space-y-3" aria-label={`${t.accounts.name}: ${t.final_text.slice(0, 60) || 'no text'}`}>
-      <header className="flex items-start gap-3">
+    <article className="sheet grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-3 p-5 max-md:gap-x-4 max-md:p-4 md:grid-rows-[auto_1fr]"
+      aria-label={`${t.accounts.name}: ${t.final_text.slice(0, 60) || 'no text'}`}>
+      <div className="md:row-span-2"><Postmark at={t.scheduled_at} zone={t.accounts.brands.timezone} status={status} /></div>
+      <header className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 max-md:content-center">
         {select}
-        <div className="min-w-0 flex-1">
-          <p className="font-medium break-words">{t.accounts.name}</p>
-          <p className="text-sm text-muted">
-            {PLATFORM[t.accounts.platform]} · {t.scheduled_at ? formatInZone(t.scheduled_at, t.accounts.brands.timezone) : 'No time set'}
-            {t.posts.created_by === 'claude' && ' · drafted by Claude'}
-          </p>
-        </div>
-        <Badge status={t.status} />
+        <PlatformMark platform={t.accounts.platform} />
+        <p className="min-w-0 font-semibold break-words">{t.accounts.name}</p>
+        <span className="md:ml-auto max-md:basis-full"><StatusBadge status={status} /></span>
       </header>
-      {t.posts.title && <p className="text-sm break-words text-muted">Title, not published: {t.posts.title}</p>}
-      {t.final_text && <p className="break-words whitespace-pre-line">{t.final_text}</p>}
-      {t.posts.link_url && t.accounts.platform === 'facebook' && (
-        <p className="break-all text-sm text-brand">{t.posts.link_url}</p>
-      )}
-      {items.length > 0 && <div className="flex flex-wrap gap-2">{items.map(m => <Thumb key={m.id} item={m} />)}</div>}
-      {isLate(t) && <p className="text-wait">Late: not sent yet. Check for a pause or an account that needs reconnecting.</p>}
-      {t.last_error && <p className="text-stop">{t.last_error}</p>}
-      {children}
+      <div className="min-w-0 space-y-3 max-md:col-span-2">
+        {t.posts.title && <p className="text-sm break-words text-muted-foreground">Title, not published: {t.posts.title}</p>}
+        {t.final_text && <p className="max-w-[68ch] leading-relaxed break-words whitespace-pre-line">{t.final_text}</p>}
+        {t.posts.link_url && t.accounts.platform === 'facebook' && <p className="text-sm break-all text-primary">{t.posts.link_url}</p>}
+        {items.length > 0 && <div className="flex flex-wrap gap-2">{items.map(m => <Thumb key={m.id} item={m} className={items.length === 1 ? 'h-44 w-auto max-w-full' : 'size-28 max-md:size-20'} />)}</div>}
+        {isLate(t) && <Note>Late: not sent yet. Check for a pause or an account that needs reconnecting.</Note>}
+        {t.last_error && <Note tone="stop">{t.last_error}</Note>}
+        {t.posts.created_by === 'claude' && (
+          <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><Sparkles className="size-3.5" aria-hidden />Drafted by Claude</p>
+        )}
+        {children}
+      </div>
+    </article>
+  )
+}
+
+/** The short form, for a list of what comes next. */
+export function PostRow({ target: t, children }: { target: Target; children?: ReactNode }) {
+  const first = media(t).find(m => !m.removed_at)
+  return (
+    <article className="flex gap-3.5 px-4 py-4" aria-label={`${t.accounts.name}: ${t.final_text.slice(0, 60) || 'no text'}`}>
+      <Postmark at={t.scheduled_at} zone={t.accounts.brands.timezone} status={t.status} />
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <p className="flex items-center gap-1.5"><PlatformMark platform={t.accounts.platform} className="size-4" /><span className="truncate font-medium">{t.accounts.name}</span></p>
+        <p className="line-clamp-2 text-sm break-words text-muted-foreground">{t.posts.title || t.final_text || 'No text'}</p>
+        {isLate(t) && <p className="text-sm text-wait">Late: not sent yet. Check for a pause or an account that needs reconnecting.</p>}
+        {children}
+      </div>
+      {first && <Thumb item={first} className="size-14" />}
     </article>
   )
 }

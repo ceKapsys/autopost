@@ -1,8 +1,9 @@
+import { cn } from 'cn'
 import { DEFAULT_TIMEZONE, LIMITS, MB, NEARLY_FULL } from '../config'
 import { run, supabase } from '../lib/supabase'
 import { formatInZone } from '../lib/time'
 import { useLoad } from '../lib/useLoad'
-import { Loaded, Page } from '../ui'
+import { Loaded, Page, SectionTitle } from '../ui'
 
 export type UsageReport = {
   database: number; storage: number; calls: number
@@ -32,40 +33,46 @@ export const warnings = (u: UsageReport) => [
 export function Usage() {
   const load = useLoad(loadUsage)
   return (
-    <Page title="Usage and backups">
+    <Page title="Usage and backups" width="max-w-[1180px]">
       <Loaded load={load}>
         {u => (
-          <div className="card space-y-4">
-            <ul className="space-y-4">
-              {rows(u).map(r => {
-                const full = nearlyFull(r)
-                return (
-                  <li key={r.name} className="space-y-1">
-                    <p className="flex flex-wrap justify-between gap-x-4">
-                      <span className="font-medium">{r.name}</span>
-                      <span className="text-muted">{r.show(r.used)} of {r.show(r.limit)}</span>
-                    </p>
-                    <div role="meter" aria-label={r.name} aria-valuemin={0} aria-valuemax={r.limit} aria-valuenow={r.used}
-                      aria-valuetext={`${r.show(r.used)} of ${r.show(r.limit)}`}
-                      className={`h-2 overflow-hidden rounded-full ${full ? 'bg-stop-soft' : 'bg-brand-soft'}`}>
-                      <div className={`h-full rounded-full ${full ? 'bg-stop' : 'bg-brand'}`}
-                        style={{ width: `${Math.min(100, r.used / r.limit * 100)}%`, minWidth: r.used ? 4 : 0 }} />
-                    </div>
-                    {full && <p className="text-stop">Nearly full. See "Running out of space" in docs/RUNBOOK.md.</p>}
-                  </li>
-                )
-              })}
-            </ul>
-            <p className="text-sm text-muted">
-              Data transfer (5 GB a month) is only shown by Supabase, on its{' '}
-              <a className="text-brand underline" href="https://supabase.com/dashboard/org/_/usage" target="_blank" rel="noreferrer">usage page</a>.
-            </p>
-            <div className="border-t border-line pt-4">
-              <p className={u.backup_due ? 'font-medium text-stop' : 'font-medium'}>
-                {u.last_backup_at ? `Last backup: ${formatInZone(u.last_backup_at, DEFAULT_TIMEZONE)}` : 'No backup yet'}
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <section className="space-y-3">
+              <SectionTitle>Free limits</SectionTitle>
+              <ul className="sheet divide-y">
+                {rows(u).map(r => {
+                  const full = nearlyFull(r)
+                  return (
+                    <li key={r.name} className="space-y-2 p-5 max-md:p-4">
+                      <p className="flex flex-wrap items-baseline justify-between gap-x-4">
+                        <span className="font-medium">{r.name}</span>
+                        <span className="text-muted-foreground tabular-nums">{r.show(r.used)} of {r.show(r.limit)}</span>
+                      </p>
+                      <div role="meter" aria-label={r.name} aria-valuemin={0} aria-valuemax={r.limit} aria-valuenow={r.used}
+                        aria-valuetext={`${r.show(r.used)} of ${r.show(r.limit)}`}
+                        className={cn('h-2 overflow-hidden rounded-full', full ? 'bg-stop-soft' : 'bg-stamp-soft')}>
+                        <div className={cn('h-full rounded-full', full ? 'bg-stop' : 'bg-primary')}
+                          style={{ width: `${Math.min(100, r.used / r.limit * 100)}%`, minWidth: r.used ? 4 : 0 }} />
+                      </div>
+                      {full && <p className="text-stop">Nearly full. See "Running out of space" in docs/RUNBOOK.md.</p>}
+                    </li>
+                  )
+                })}
+              </ul>
+              <p className="text-sm text-pretty text-muted-foreground">
+                Data transfer (5 GB a month) is only shown by Supabase, on its{' '}
+                <a className="text-primary underline underline-offset-4" href="https://supabase.com/dashboard/org/_/usage" target="_blank" rel="noreferrer">usage page</a>.
               </p>
-              <p className="text-sm text-muted">Once a week, run <code>npm run backup</code> on your computer. Supabase makes no backups on the free plan.</p>
-            </div>
+            </section>
+            <section className="space-y-3">
+              <SectionTitle>Backup</SectionTitle>
+              <div className="sheet space-y-2 p-5 max-md:p-4">
+                <p className={cn('font-medium', u.backup_due && 'text-stop')}>
+                  {u.last_backup_at ? `Last backup: ${formatInZone(u.last_backup_at, DEFAULT_TIMEZONE)}` : 'No backup yet'}
+                </p>
+                <p className="text-pretty text-muted-foreground">Once a week, run <code className="rounded bg-muted px-1.5 py-0.5 text-sm text-ink">npm run backup</code> on your computer. Supabase makes no backups on the free plan.</p>
+              </div>
+            </section>
           </div>
         )}
       </Loaded>

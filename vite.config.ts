@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
@@ -13,6 +14,7 @@ export default defineConfig(({ mode }) => {
   return {
     define: Object.fromEntries(Object.entries(env).map(([name, value]) => [`import.meta.env.${name}`, JSON.stringify(value)])),
     build: { rollupOptions: { input: ['index.html', 'privacy.html', 'terms.html', 'data-deletion.html', 'legal.html'] } },
+    resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
     plugins: [
       react(),
       tailwindcss(),

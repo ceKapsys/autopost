@@ -51,6 +51,8 @@ personal use only, so the dashboard moves to **Cloudflare Workers** (static file
 | Edge Functions: 150 s wall clock, 2 s CPU, 256 MB memory | Confirmed | [Function limits](https://supabase.com/docs/guides/functions/limits) | Never wait for Instagram processing inside a call |
 | Functions cannot serve HTML on the default domain | Confirmed | [Function limits](https://supabase.com/docs/guides/functions/limits) | The OAuth consent page lives in the static frontend |
 | Paused after low "user database activity" over 7 days; warning email about a week before; restorable for 1 year | Confirmed | [Pausing](https://supabase.com/docs/guides/platform/free-project-pausing) | See the next row |
+| An upload link is "valid for 2 hours" | Confirmed 25 December 2026; one file each, tested on the local stack | [Upload FAQ](https://supabase.com/docs/guides/storage/uploads/faq) | Claude sends a file without holding a key |
+| Converting a 12-megapixel photo takes about 0.7 s of CPU time and one of 16.8 megapixels about 0.8 s | Measured here on 25 December 2026, not on Supabase | `supabase/functions/mcp/media.ts` | Larger photos are refused. The browser converts them when added in the dashboard |
 | Whether `pg_cron` alone counts as activity | Unconfirmed | No official statement found | Comment sync makes real API requests every 10 minutes, which should count; no guarantee |
 | No automatic backups; logs kept 1 day | Confirmed | [Pricing](https://supabase.com/pricing) | Own backup script and `audit_log` are required |
 | Free users are told to export their data themselves; a database backup does not include Storage files | Confirmed | [Backups](https://supabase.com/docs/guides/platform/backups) | `npm run backup` saves both |
@@ -181,23 +183,28 @@ Checked 25 December 2026. Not part of PostPilot: see [ADS_SETUP.md](ADS_SETUP.md
 | Current MCP specification is 2026-07-28; official TypeScript SDK is 2.6.0 | Confirmed | [Transports](https://modelcontextprotocol.io/specification/latest/basic/transports), [SDK](https://github.com/modelcontextprotocol/typescript-sdk) | The server answers both this version and the 2025 one |
 | Available on every plan; Free is limited to one custom connector | Confirmed | [Custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) | No extra cost |
 | Duet needs Pro, Max, Ultra or Team; Bangladesh is on the supported list | Confirmed | [Duet](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet) | Depends on the plan's billing country |
-| Duet uses "the apps you've connected in Claude"; Anthropic does not say whether that includes custom connectors | Unconfirmed | Same page | Test with step 6 of `DUET_SETUP.md` |
+| Duet uses "the apps you've connected in Claude"; Anthropic does not say whether that includes custom connectors | Unconfirmed | Same page | Test with step 8 of `DUET_SETUP.md` |
 | Custom connectors work in Duet **chats** | Third party, 12 December 2026 | [Corsair](https://corsair.dev/blog/claude-duet-connectors) | Encouraging |
 | Duet **scheduled runs** "can't reach my custom connectors" | Third party, 21 October 2026, during preview | [Every](https://every.to/vibe-check/vibe-check-duet-anthropic-s-always-on-agent) | Do not depend on Duet for the four tasks |
 | Claude's own cloud scheduled tasks can use the connectors on your account | Confirmed | [Scheduled tasks](https://claude.com/docs/cowork/scheduled-tasks) | Default for the four tasks; needs a paid plan |
 | Which time zone a scheduled task uses | Unconfirmed; not stated | Same page | Name Dhaka time in the request and check the first run |
-| A tool set to "Always ask" can stall a scheduled task | Confirmed | Same page | Allow the eight tools the tasks need; the server enforces approval |
+| A tool set to "Always ask" can stall a scheduled task | Confirmed | Same page | Allow the tools the tasks need; the server enforces approval |
+| Sending a file from the chat to a connector does not work with custom connectors | Confirmed 25 December 2026 | [Send files](https://support.claude.com/en/articles/18534325-send-files-to-connected-apps-and-save-files-from-them), [for developers](https://claude.com/docs/connectors/building/files) | Claude gives a public address, or sends the file from its own computer through an upload link |
+| A connector can show the user a form ("elicitation"). It needs protocol 2026-07-28, works in chats on the web, desktop and phone, and allows about 90 seconds and 4,000 characters | Confirmed 25 December 2026 | [Elicitation](https://claude.com/docs/connectors/building/elicitation) | Used by `approve_post`. A post that does not fit is refused, not cut |
+| "In scheduled or unattended runs, nobody is there to answer" such a form | Confirmed 25 December 2026 | Same page | A scheduled task cannot approve |
+| "It doesn't promise that a person sees the request" | Confirmed 25 December 2026 | Same page | Approving from Claude is off until the owner turns it on, and `approve_post` stays on "Always ask" |
+| Whether Duet shows these forms, or can send files to an upload link | Unconfirmed; the pages do not mention Duet | Same page | Test with step 8 of `DUET_SETUP.md` |
 | Duet has its own cloud browser and can use saved logins | Confirmed | [Duet](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet) | Never save or enter the dashboard login there, or Duet could reach Approvals |
 
 ## Expected monthly use (estimate)
 
 Assumes 1 brand, 1 Page and 1 Instagram account, checked every 10 minutes, 6 posts a week including 2 videos of 50 MB each,
-and media kept about 3 weeks (2 weeks planned ahead plus 7 days). These are calculations, not measurements.
+and media kept about 2 weeks (planned 2 weeks ahead, deleted a day after publishing). These are calculations, not measurements.
 
 | Limit | Free | Expected | Used | 50% spare? |
 |---|---|---|---|---|
 | Function calls | 500,000 | about 10,000 (4,464 comment syncs, plus publishing, replies and MCP) | 2% | Yes |
-| File storage | 1 GB | about 330 MB at peak | 33% | Yes, for one brand |
+| File storage | 1 GB | about 240 MB at peak | 24% | Yes, also for two brands |
 | Egress | 5 GB | about 2 GB (each file fetched about 4 times, once of them for the backup) | 40% | Yes |
 | Database | 500 MB | 44 MB when new, then under 3 MB a month (1,000 comments took 0.7 MB; both measured on the local stack) | 16% after a year | Yes |
 | Instagram publishing | 50 per day (lower figure) | 1 per day | 2% | Yes |
@@ -205,7 +212,8 @@ and media kept about 3 weeks (2 weeks planned ahead plus 7 days). These are calc
 
 Backups fetch each photo and video once, not every week.
 
-Storage passes 50% with a second brand posting at the same rate, or about three 50 MB videos a week.
+Storage passes 50% with about four 50 MB videos a week. A post that waits for months keeps its files for months.
 The free limits are shared by all brands, and by any other project in the same Supabase organization. To keep 50% spare, new photos and videos should stay under about 130 MB a week in
 total: egress is the first limit reached (4 fetches per file, 4.3 weeks a month, 2.5 GB, less about 0.3 GB for the rest).
-Ways to stay under: compress videos, upload closer to the publish date, or delete media sooner than 7 days.
+A file that Claude sends through an upload link is fetched once more, so with only such files it is about 100 MB a week.
+Ways to stay under: compress videos, or give Claude a public address.

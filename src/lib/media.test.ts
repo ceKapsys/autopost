@@ -1,7 +1,6 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 
-vi.mock('./supabase', () => ({ run: vi.fn(), supabase: {} }))
-import { cropForInstagram } from './media'
+import { cropForInstagram } from '../../supabase/functions/_shared/crop'
 
 it.each([
   [1080, 1080, 1080, 1080],

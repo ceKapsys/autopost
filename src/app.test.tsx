@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({
   session: null as null | { user: { id: string } }, owner: true, paused: false, fail: '' as string,
   updates: [] as unknown[], rows: {} as Record<string, unknown[]>, calls: [] as unknown[],
-  usage: null as unknown, auth: null as unknown, connect: {} as unknown, found: [] as unknown, grants: { data: [] as unknown, error: null as unknown },
+  claudeApproves: false, usage: null as unknown, auth: null as unknown, connect: {} as unknown, found: [] as unknown, grants: { data: [] as unknown, error: null as unknown },
 }))
 
 vi.mock('./lib/supabase', async () => {
@@ -43,6 +43,10 @@ vi.mock('./lib/supabase', async () => {
         if (fn === 'list_found_accounts') return { data: state.found, error: null }
         if (fn === 'free_slots') return { data: [], error: null }
         if (fn === 'storage_used') return { data: 0, error: null }
+        if (fn === 'claude_approval') {
+          if (args) { state.calls.push([fn, args]); state.claudeApproves = (args as { p_on: boolean }).p_on }
+          return { data: state.claudeApproves, error: null }
+        }
         if (fn !== 'am_i_owner') state.calls.push([fn, args])
         return { data: fn === 'am_i_owner' ? state.owner : null, error: null }
       },
@@ -93,14 +97,16 @@ it.each(['/', '/calendar', '/compose', '/approvals', '/comments', '/settings', '
   })
 
 it('pauses in one tap but confirms before resuming', async () => {
-  const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
   open()
   await userEvent.click(await screen.findByRole('button', { name: 'Pause everything' }))
-  expect(ask).not.toHaveBeenCalled()
+  expect(screen.queryByRole('alertdialog')).toBeNull()
   expect(await screen.findByText(/Everything is paused/)).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
-  expect(ask).toHaveBeenCalled()
+  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
   expect(state.updates).toEqual([{ paused: true }])
+  await userEvent.click(await screen.findByRole('button', { name: 'Resume' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Yes, resume' }))
+  await waitFor(() => expect(state.updates).toEqual([{ paused: true }, { paused: false }]))
 })
 
 it('says so when pausing fails', async () => {
@@ -113,7 +119,7 @@ it('says so when pausing fails', async () => {
 
 it('shows empty and error states', async () => {
   open()
-  expect(await screen.findByText('Nothing waiting')).toBeTruthy()
+  expect(await screen.findByText('Nothing to approve or answer.')).toBeTruthy()
   cleanup()
   state.fail = 'post_targets'
   open()
@@ -174,7 +180,7 @@ const asked = (redirect_uri = 'https://claude.ai/api/mcp/auth_callback') => ({
 it('asks before connecting Claude, and says what it cannot do', async () => {
   state.auth = asked()
   open('/oauth/consent?authorization_id=a1')
-  expect(await screen.findByText('approve, publish or send anything')).toBeTruthy()
+  expect(await screen.findByText('publish or send anything')).toBeTruthy()
   expect(screen.queryByRole('alert')).toBeNull()
   expect(state.calls).toEqual([])
   await userEvent.click(screen.getByRole('button', { name: 'Allow' }))
@@ -195,6 +201,14 @@ it('goes straight back when Claude was allowed before, and needs a sign-in eithe
   state.session = null
   open('/oauth/consent?authorization_id=a1')
   expect(await screen.findByLabelText('Password')).toBeTruthy()
+})
+it('lets the owner turn on approving from a Claude chat, which is off at first', async () => {
+  open('/settings')
+  const box = await screen.findByRole('switch', { name: /approve posts in a Claude chat/ })
+  expect(box.getAttribute('aria-checked')).toBe('false')
+  await userEvent.click(box)
+  await waitFor(() => expect(box.getAttribute('aria-checked')).toBe('true'))
+  expect(state.calls).toEqual([['claude_approval', { p_on: true }]])
 })
 it('shows the Claude connection and disconnects it', async () => {
   state.grants = { data: [{ client: { id: 'c1', name: 'Claude' }, scopes: ['email'], granted_at: '2026-12-24T10:00:00Z' }], error: null }
@@ -225,12 +239,12 @@ it('mentions a full limit or a late backup on Today, and stays quiet otherwise',
   cleanup()
   state.usage = usage()
   open()
-  await screen.findByText('Nothing waiting')
+  await screen.findByText('Nothing to approve or answer.')
   expect(screen.queryByText(/free limit|backup/)).toBeNull()
   cleanup()
   state.usage = null // the figures cannot be read
   open()
-  expect(await screen.findByText('Nothing waiting')).toBeTruthy()
+  expect(await screen.findByText('Nothing to approve or answer.')).toBeTruthy()
 })
 
 it('keeps restored posts out of bulk approval', async () => {
@@ -294,7 +308,7 @@ it('asks the owner to post on LinkedIn when it is time, and sends exactly what i
   cleanup()
   state.rows.post_targets = [linkedin('2099-01-01T10:00:00Z')]
   open()
-  await screen.findByText('Nothing waiting')
+  await screen.findByText('Nothing to approve or answer.')
   expect(screen.queryByRole('heading', { name: 'Time to post on LinkedIn' })).toBeNull()
 })
 
@@ -306,17 +320,31 @@ it('counts LinkedIn characters and says that the owner has to press', async () =
   expect(screen.getByText(/LinkedIn does not allow automatic posting/)).toBeTruthy()
 })
 
-it('deletes a person\'s data only after asking', async () => {
+it('deletes a person\'s data only after a long press in a box that asks', async () => {
   state.rows.brands = BRANDS.slice(0, 1)
   state.rows.comments = [comment('new')]
-  const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
   open('/comments')
-  const button = await screen.findByText('Delete their data')
-  await userEvent.click(button)
+  await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete this person\'s data' }))
+  const button = within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Hold to delete/ })
+  await userEvent.click(button) // a plain press is not enough
+  await new Promise(r => setTimeout(r, 300))
   expect(state.calls).toEqual([])
-  ask.mockReturnValue(true)
-  await userEvent.click(button)
-  expect(state.calls).toEqual([['forget_person', { p_comment: 'c1' }]])
+  await userEvent.pointer({ keys: '[MouseLeft>]', target: button })
+  await waitFor(() => expect(state.calls).toEqual([['forget_person', { p_comment: 'c1' }]]), { timeout: 3000 })
+})
+
+it('goes on with the next comment when one is answered', async () => {
+  state.rows.brands = BRANDS.slice(0, 1)
+  const second = { ...comment('new') as object, id: 'c2', author_name: 'Second person', text: 'Another question' }
+  state.rows.comments = [comment('new'), second]
+  open('/comments')
+  const answer = await screen.findByRole('button', { name: 'No reply needed' })
+  expect(screen.queryByRole('article', { name: /^Second person/ })).toBeNull()
+  state.rows.comments = [second]
+  await userEvent.click(answer)
+  expect(state.calls).toEqual([['set_comment_status', { p_comment: 'c1', p_status: 'ignored', p_reason: null }]])
+  expect(await screen.findByRole('article', { name: /^Second person/ })).toBeTruthy()
 })
 
 it('links to the public policies before signing in', async () => {

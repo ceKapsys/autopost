@@ -1,13 +1,19 @@
-import { type FormEvent, useState } from 'react'
+import { Plus } from 'lucide-react'
+import { type FormEvent, type ReactNode, useState } from 'react'
 import { Link } from 'react-router'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Textarea } from '@/components/ui/textarea'
 import { DEFAULT_TIMEZONE } from '../config'
 import { run, supabase } from '../lib/supabase'
+import { useAction } from '../lib/useAction'
 import { message, useLoad } from '../lib/useLoad'
 import { Accounts } from './Accounts'
 import { ClaudeConnection } from './Claude'
 import { ConnectButton } from './Connect'
 import { FaqRules, ReplyLimits } from './Replies'
-import { Empty, ErrorNote, Loaded, Page, PolicyLinks, Switch } from '../ui'
+import { Empty, ErrorNote, Field, Loaded, Page, PolicyLinks, SectionTitle, SwitchRow } from '../ui'
 
 export type Brand = {
   id: string
@@ -20,87 +26,115 @@ export type Brand = {
 }
 const TIMEZONES = Intl.supportedValuesOf('timeZone')
 
+const PARTS = [['connect', 'Connect accounts'], ['brands', 'Brands'], ['replies', 'Automatic replies'], ['claude', 'Claude'], ['more', 'Usage and backups']]
+
 export function Settings() {
   const load = useLoad(() => run(supabase.from('brands')
     .select('id, name, voice_notes, private_reply, timezone, sensitive_mode, automation_paused').order('created_at').returns<Brand[]>()))
   const [adding, setAdding] = useState(false)
+  const [open, setOpen] = useState(() => localStorage.getItem('brand') ?? '')
 
   return (
-    <Page title="Settings">
-      <h2 className="text-lg font-semibold">Connect accounts</h2>
-      <div className="card space-y-3">
-        <p>You sign in on Facebook or LinkedIn itself. Your password never reaches this app.</p>
-        {load.data?.length === 0 ? <p className="text-muted">Add a brand below first.</p> : (
-          <div className="flex flex-wrap gap-2">
-            <ConnectButton provider="meta" label="Connect Facebook and Instagram" main />
-            <ConnectButton provider="linkedin" label="Connect LinkedIn" main />
-          </div>
-        )}
-      </div>
-      <h2 className="pt-4 text-lg font-semibold">Brands</h2>
-      <Loaded load={load}>
-        {brands => (
-          <>
-            {brands.length === 0 && !adding && (
-              <Empty title="No brands yet">Add one to hold its voice notes, timezone and accounts.</Empty>
+    <Page title="Settings" width="max-w-[1180px]">
+      <div className="grid grid-cols-1 items-start gap-x-10 gap-y-8 lg:grid-cols-[190px_minmax(0,1fr)]">
+        <nav aria-label="Settings" className="space-y-0.5 lg:sticky lg:top-22 max-lg:hidden">
+          {PARTS.map(([id, label]) => (
+            <a key={id} href={`#${id}`} className="flex min-h-9 items-center rounded-lg px-3 text-muted-foreground transition-colors hover:bg-accent hover:text-ink">{label}</a>
+          ))}
+        </nav>
+        <div className="space-y-10">
+          <Part id="connect" title="Connect accounts">
+            <div className="sheet flex flex-wrap items-center gap-x-6 gap-y-3 p-5 max-md:p-4">
+              <p className="min-w-60 flex-1 text-pretty">You sign in on Facebook or LinkedIn itself. Your password never reaches this app.</p>
+              {load.data?.length === 0 ? <p className="text-muted-foreground">Add a brand below first.</p> : (
+                <div className="flex flex-wrap gap-2">
+                  <ConnectButton provider="meta" label="Connect Facebook and Instagram" main />
+                  <ConnectButton provider="linkedin" label="Connect LinkedIn" main />
+                </div>
+              )}
+            </div>
+          </Part>
+          <Part id="brands" title="Brands" side={!adding && <Button variant="outline" onClick={() => setAdding(true)}><Plus aria-hidden />Add brand</Button>}>
+            {adding && (
+              <div className="sheet p-5 max-md:p-4"><BrandForm done={() => { setAdding(false); void load.reload() }} cancel={() => setAdding(false)} /></div>
             )}
-            {brands.map(b => <BrandCard key={b.id} brand={b} saved={load.reload} />)}
-            {adding
-              ? <div className="card"><BrandForm done={() => { setAdding(false); void load.reload() }} cancel={() => setAdding(false)} /></div>
-              : <button className="btn btn-primary" onClick={() => setAdding(true)}>Add brand</button>}
-          </>
-        )}
-      </Loaded>
-      <h2 className="pt-4 text-lg font-semibold">Automatic replies</h2>
-      <ReplyLimits />
-      <h2 className="pt-4 text-lg font-semibold">Claude</h2>
-      <ClaudeConnection />
-      <div className="flex flex-wrap gap-2 pt-4">
-        <Link className="btn" to="/usage">Usage and backups</Link>
-        <button className="btn" onClick={() => void supabase.auth.signOut()}>Sign out</button>
+            <Loaded load={load}>
+              {brands => {
+                const brand = brands.find(b => b.id === open) ?? brands[0]
+                if (!brand) return !adding && <Empty title="No brands yet">Add one to hold its voice notes, timezone and accounts.</Empty>
+                return (
+                  <>
+                    {brands.length > 1 && (
+                      <div className="flex flex-wrap gap-2" role="group" aria-label="Brand">
+                        {brands.map(b => (
+                          <Button key={b.id} variant="outline" aria-pressed={b.id === brand.id} onClick={() => setOpen(b.id)}
+                            className="aria-pressed:border-primary aria-pressed:bg-stamp-soft aria-pressed:text-primary">{b.name}</Button>
+                        ))}
+                      </div>
+                    )}
+                    <BrandCard key={brand.id} brand={brand} saved={load.reload} />
+                  </>
+                )
+              }}
+            </Loaded>
+          </Part>
+          <Part id="replies" title="Automatic replies"><ReplyLimits /></Part>
+          <Part id="claude" title="Claude"><ClaudeConnection /></Part>
+          <Part id="more" title="Usage and backups">
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline"><Link to="/usage">See usage and backups</Link></Button>
+              <Button variant="outline" className="md:hidden" onClick={() => void supabase.auth.signOut()}>Sign out</Button>
+            </div>
+            <PolicyLinks />
+          </Part>
+        </div>
       </div>
-      <PolicyLinks />
     </Page>
   )
 }
 
+const Part = ({ id, title, side, children }: { id: string; title: string; side?: ReactNode; children: ReactNode }) => (
+  <section className="space-y-3">
+    <div className="flex min-h-10 items-center justify-between gap-3"><SectionTitle id={id}>{title}</SectionTitle>{side}</div>
+    {children}
+  </section>
+)
+
 function BrandCard({ brand, saved }: { brand: Brand; saved: () => Promise<void> }) {
   const [editing, setEditing] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
+  const { busy, error, act } = useAction()
+  const set = (change: Partial<Brand>) => act(async () => {
+    await run(supabase.from('brands').update(change).eq('id', brand.id).select('id').single())
+    await saved()
+  })
 
-  async function set(change: Partial<Brand>) {
-    setBusy(true)
-    setError(undefined)
-    try {
-      await run(supabase.from('brands').update(change).eq('id', brand.id).select('id').single())
-      await saved()
-    } catch (e) { setError(message(e)) }
-    setBusy(false)
-  }
-
-  if (editing) {
-    return (
-      <div className="card">
-        <BrandForm brand={brand} done={() => { setEditing(false); void saved() }} cancel={() => setEditing(false)} />
-      </div>
-    )
-  }
   return (
-    <section className="card space-y-2" aria-label={brand.name}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-lg font-semibold break-words">{brand.name}</h3>
-          <p className="text-sm text-muted">{brand.timezone}</p>
+    <section className="sheet divide-y [&>div]:p-5 max-md:[&>div]:p-4" aria-label={brand.name}>
+      {editing ? (
+        <div><BrandForm brand={brand} done={() => { setEditing(false); void saved() }} cancel={() => setEditing(false)} /></div>
+      ) : (
+        <div className="grid gap-x-10 gap-y-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-xl font-semibold break-words">{brand.name}</h3>
+                <p className="text-sm text-muted-foreground">{brand.timezone}</p>
+              </div>
+              <Button variant="outline" onClick={() => setEditing(true)}>Edit</Button>
+            </div>
+            {brand.voice_notes
+              ? <p className="line-clamp-6 max-w-[68ch] break-words whitespace-pre-line">{brand.voice_notes}</p>
+              : <p className="text-pretty text-muted-foreground">No voice notes yet. Write how this brand sounds, and which facts Claude may use.</p>}
+          </div>
+          <div className="space-y-2">
+            <SwitchRow label="Pause this brand" hint="Stops its posts and replies" checked={brand.automation_paused}
+              disabled={busy} onChange={v => void set({ automation_paused: v })} />
+            <SwitchRow label="Sensitive mode" hint="For health topics. Comments about someone's health or care are never answered automatically."
+              checked={brand.sensitive_mode} disabled={busy} onChange={v => void set({ sensitive_mode: v })} />
+            {error && <ErrorNote text={error} />}
+          </div>
         </div>
-        <button className="btn" onClick={() => setEditing(true)}>Edit</button>
-      </div>
-      {brand.voice_notes && <p className="line-clamp-4 break-words whitespace-pre-line">{brand.voice_notes}</p>}
-      <Switch label="Pause this brand" hint="Stops its posts and replies" checked={brand.automation_paused}
-        disabled={busy} onChange={v => void set({ automation_paused: v })} />
-      <Switch label="Sensitive mode" hint="For health topics. Comments about someone's health or care are never answered automatically."
-        checked={brand.sensitive_mode} disabled={busy} onChange={v => void set({ sensitive_mode: v })} />
-      {error && <ErrorNote text={error} />}
+      )}
       <Accounts brandId={brand.id} />
       <FaqRules brandId={brand.id} sensitive={brand.sensitive_mode} />
     </section>
@@ -134,35 +168,28 @@ function BrandForm({ brand, done, cancel }: { brand?: Brand; done: () => void; c
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3">
-      <label className="block space-y-1">
-        <span className="font-medium">Name</span>
-        <input className="field" name="name" defaultValue={brand?.name} maxLength={120} required />
-      </label>
-      <label className="block space-y-1">
-        <span className="font-medium">Voice notes</span>
-        <textarea className="field" name="voice_notes" rows={6} defaultValue={brand?.voice_notes} maxLength={20000} />
-        <span className="block text-sm text-muted">Tone, facts Claude may use, and things to avoid.</span>
-      </label>
+    <form onSubmit={submit} className="max-w-3xl space-y-4">
+      <div className="grid gap-4 md:grid-cols-2">
+        <Field label="Name"><Input name="name" defaultValue={brand?.name} maxLength={120} required /></Field>
+        <Field label="Timezone">
+          <NativeSelect name="timezone" defaultValue={brand?.timezone ?? DEFAULT_TIMEZONE}>
+            {[...new Set([brand?.timezone ?? DEFAULT_TIMEZONE, ...TIMEZONES])].map(z => <option key={z}>{z}</option>)}
+          </NativeSelect>
+        </Field>
+      </div>
+      <Field label="Voice notes" hint="Tone, facts Claude may use, and things to avoid.">
+        <Textarea className="min-h-40" name="voice_notes" defaultValue={brand?.voice_notes} maxLength={20000} />
+      </Field>
       {brand && (
-        <label className="block space-y-1">
-          <span className="font-medium">Invitation to write privately</span>
-          <textarea className="field" name="private_reply" rows={3} defaultValue={brand.private_reply} maxLength={500} required />
-          <span className="block text-sm text-muted">
-            The only reply ever suggested for a sensitive comment. Name your official private channel. Do not mention care or being a patient.
-          </span>
-        </label>
+        <Field label="Invitation to write privately"
+          hint="The only reply ever suggested for a sensitive comment. Name your official private channel. Do not mention care or being a patient.">
+          <Textarea name="private_reply" defaultValue={brand.private_reply} maxLength={500} required />
+        </Field>
       )}
-      <label className="block space-y-1">
-        <span className="font-medium">Timezone</span>
-        <select className="field" name="timezone" defaultValue={brand?.timezone ?? DEFAULT_TIMEZONE}>
-          {[...new Set([brand?.timezone ?? DEFAULT_TIMEZONE, ...TIMEZONES])].map(z => <option key={z}>{z}</option>)}
-        </select>
-      </label>
       {error && <ErrorNote text={error} />}
       <div className="flex gap-2">
-        <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-        <button type="button" className="btn" onClick={cancel}>Cancel</button>
+        <Button disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>
+        <Button type="button" variant="ghost" onClick={cancel}>Cancel</Button>
       </div>
     </form>
   )

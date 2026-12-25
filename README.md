@@ -35,8 +35,9 @@ accounts and LinkedIn profile. Claude drafts through a connector; a person appro
 ## How approval is enforced
 
 Database triggers in `supabase/migrations/*_rules.sql` decide every status change, whichever route it takes.
-Only a dashboard sign-in can approve. A token issued to an OAuth client such as Claude carries a `client_id`
-and has no direct access to any table. The workers' secret key cannot approve either; the one exception is an
+Approving needs a dashboard sign-in, or the owner's answer to a form in a Claude chat (see [What Claude can
+do](#what-claude-can-do)). A token issued to an OAuth client such as Claude carries a `client_id` and has no direct
+access to any table. The workers' secret key cannot approve either; the one exception is an
 FAQ rule the owner has switched to auto-send, and the database rechecks that rule before sending.
 Any edit removes the approval, and approving needs the revision shown on screen.
 
@@ -52,6 +53,12 @@ presses **Post now**, which counts for one hour. A trigger lets only a dashboard
 
 Test accounts publish nowhere. These words in a post's text make a test account misbehave: `[mock:temporary]`,
 `[mock:permanent]`, `[mock:lost]` (published, but no answer) and `[mock:silent]` (not published, no answer).
+
+## How long files are kept
+
+A photo or video stays for as long as a post that uses it is not out, in every state: waiting, approved, held or failed.
+One day after the last version is published it is deleted. The day is there because Instagram and Facebook fetch the file
+themselves. Files of cancelled posts, and files never used, go after 7 days. The post's text and link stay.
 
 ## How comments are answered
 
@@ -81,6 +88,19 @@ go straight into Supabase Vault, encrypted, and only the workers can read them. 
 backups never see one. The adapters are in `supabase/functions/_shared`: `facebook.ts`, `instagram.ts`, `linkedin.ts`.
 `supabase/tests/fake.ts` stands in for both platforms in the tests, and answers as their documentation describes.
 
+## How the dashboard is put together
+
+It is made for a computer first: the menu is on the left, posts and replies wait side by side, and a post is written next to
+its preview. On a phone the menu moves to the bottom and everything runs in one column.
+
+- `src/components/ui` holds [shadcn/ui](https://ui.shadcn.com) components, `src/components/motion` holds
+  [Motion Brew](https://motion-brew.com) components. Both are MIT-licensed copies that belong to this project now; the
+  changes are noted at the top of each Motion Brew file.
+- All colours, corners and the card shadow are set at the top of `src/index.css`.
+- `src/components/Postmark.tsx` is the round mark on every post. It shows when the post goes out and how far it has come:
+  dashed waits for you, a double ring is approved, filled is published, red needs a look.
+- Movement is switched off for people whose device asks for less of it.
+
 ## Public pages
 
 `privacy.html`, `terms.html` and `data-deletion.html` are plain files served at `/privacy`, `/terms` and `/data-deletion`.
@@ -88,14 +108,25 @@ Keep them true: a change to what is stored, for how long, or who handles it need
 
 ## What Claude can do
 
-`supabase/functions/mcp` is a remote MCP server (official TypeScript SDK, Streamable HTTP). It has ten tools:
-five read, and five save drafts, propose times or flag comments. Sign-in goes through Supabase Auth.
+`supabase/functions/mcp` is a remote MCP server (official TypeScript SDK, Streamable HTTP). It has fifteen tools:
+five read, eight save drafts, times, photos, videos or flags, and two approve or hold a post. Sign-in goes through
+Supabase Auth.
 
 The function holds no key that could do more. It passes Claude's own token to the database, where the `mcp_*`
-functions in `supabase/migrations/*_mcp.sql` are the only thing that token can use. What they write is always
-pending approval. Disconnecting Claude in Settings works at once.
+functions in `supabase/migrations/*_mcp.sql` and `*_media.sql` are the only thing that token can use. What they write is
+always pending approval. Disconnecting Claude in Settings works at once.
 
-`supabase/tests/mcp.test.ts` proves that no call can approve, publish or send: through every tool with hostile
+**Photos and videos.** Claude gives a public web address, or sends a file through a link that works once and for 2 hours.
+The function checks the file, turns photos into JPEG with WebAssembly ([jSquash](https://github.com/jamsinclair/jSquash)),
+and may store it only under the name the database gave out. An approved post must be held before its files can change.
+
+**Approving in a chat.** Off until the owner turns it on in Settings. `approve_post` then makes Claude's app show the owner a
+form with everything that would go out. Only the answer "approve" leads to an approval, once, within 15 minutes, and only
+if the post did not change meanwhile. A scheduled run has nobody to show the form to, so it approves nothing. The database
+cannot see the form itself: it relies on Claude's app to report the answer truthfully. `hold_post` always works, because
+it only makes a post wait. Nothing can publish or send, and replies are approved in the dashboard only.
+
+`supabase/tests/mcp.test.ts` proves that no call can approve alone, publish or send: through every tool with hostile
 input, through every database function a signed-in token can reach, and against the triggers with all other
 protections removed. A new database function fails that test until someone adds it there on purpose.
 

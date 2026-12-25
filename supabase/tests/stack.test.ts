@@ -1,9 +1,12 @@
 // End-to-end checks through the real Supabase Auth, Data API and Storage.
 // Skipped unless a local stack is running; use `npm run test:stack`.
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { Client, type OAuthClientProvider, type StoredOAuthTokens, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { loadCodecs } from '../functions/mcp/codecs'
+import { mp4, paint } from './pictures'
 
 const { API_URL, PUBLISHABLE_KEY, SECRET_KEY, DB_URL } = process.env
 const local = /^http:\/\/(127\.0\.0\.1|localhost):/.test(API_URL ?? '')
@@ -33,6 +36,12 @@ describe.skipIf(!local)('real stack', () => {
   const CALLBACK = 'https://claude.ai/api/mcp/auth_callback'
   const MCP = new URL('/functions/v1/mcp', API_URL ?? 'http://127.0.0.1')
   let clientId: string, tokens: StoredOAuthTokens | undefined
+  const forms: string[] = []
+  const call = async (name: string, args = {}) => {
+    const r = await mcp.callTool({ name, arguments: args }, { timeout: 60_000 }) as { isError?: boolean; content: { text: string }[] }
+    expect(r.isError, r.content[0].text).toBeFalsy()
+    return JSON.parse(r.content[0].text)
+  }
 
   /** Connects the way Claude does: finds the sign-in page from the server's own 401, then the owner allows it. */
   const connectClaude = async () => {
@@ -58,7 +67,8 @@ describe.skipIf(!local)('real stack', () => {
     const first = open()
     await expect(new Client({ name: 'test', version: '1' }).connect(first)).rejects.toThrow()
     await first.finishAuth(code)
-    const client = new Client({ name: 'test', version: '1' }, { versionNegotiation: { mode: 'auto' } })
+    const client = new Client({ name: 'test', version: '1' }, { versionNegotiation: { mode: 'auto' }, capabilities: { elicitation: { form: {} } } })
+    client.setRequestHandler('elicitation/create', async r => { forms.push((r.params as { message: string }).message); return { action: 'accept', content: { decision: 'approve' } } })
     await client.connect(open())
     return client
   }
@@ -177,11 +187,6 @@ describe.skipIf(!local)('real stack', () => {
   })
 
   it('lets Claude save a draft through the real sign-in, and the owner see it', async () => {
-    const call = async (name: string, args = {}) => {
-      const r = await mcp.callTool({ name, arguments: args }) as { isError?: boolean; content: { text: string }[] }
-      expect(r.isError, r.content[0].text).toBeFalsy()
-      return JSON.parse(r.content[0].text)
-    }
     const mine = (await call('list_brands')).brands.find((b: { brand_id: string }) => b.brand_id === brand)
     const made = await call('create_post_draft', { brand_id: brand, idempotency_key: 'stack-test-1', title: 'ক', base_text: 'হ্যালো',
       versions: [{ account_id: mine.accounts[0].account_id, text: 'হ্যালো', time: mine.accounts[0].free_slots[0].time }] })
@@ -189,6 +194,61 @@ describe.skipIf(!local)('real stack', () => {
     expect(seen.body).toEqual([expect.objectContaining({ status: 'pending_approval', final_text: 'হ্যালো', posts: { created_by: 'claude' } })])
     await db.query('delete from posts where id = $1', [made.post.post_id])
   })
+
+  it('takes a photo and a video from Claude, shows the owner a form, and posts only after the answer', async () => {
+    const codecs = loadCodecs(async p => readFileSync(new URL(`../../node_modules/@jsquash/${p}`, import.meta.url)))
+    const mine = (await call('list_brands')).brands.find((b: { brand_id: string }) => b.brand_id === brand)
+    const { post: made } = await call('create_post_draft', { brand_id: brand, idempotency_key: 'stack-test-2', title: 'ছবি', base_text: 'ছবি',
+      versions: [{ account_id: mine.accounts[0].account_id, text: 'ছবি', time: mine.accounts[0].free_slots[1].time }] })
+    const paths: string[] = []
+    try {
+      const send = async (file: Uint8Array, type: string) => {
+        const up = await call('create_upload_link', { post_id: made.post_id, file_type: type })
+        const link = /'(https?:[^']+)'$/.exec(up.command)![1]
+        expect(new URL(link).origin).toBe(API_URL)
+        const put = (t = type) => fetch(link, { method: 'PUT', body: file as BodyInit, headers: { 'content-type': t } })
+        expect((await put('text/html')).ok).toBe(false)
+        const r = await put()
+        expect(r.status, await r.text()).toBe(200)
+        expect((await put()).ok).toBe(false) // one file for each link
+        const path = new URL(link).pathname.split('/').at(-1)!
+        for (const where of ['public/inbox', 'inbox']) expect((await fetch(`${API_URL}/storage/v1/object/${where}/${path}`)).ok).toBe(false)
+        return up.upload_id as string
+      }
+      // As large as the photos of most phones.
+      const photo = await send(await codecs.encode(paint(4032, 3024)), 'image/jpeg')
+      const first = await call('add_media', { post_id: made.post_id, upload_id: photo, description: 'লাল' })
+      expect(first.post.photos_and_videos).toMatchObject([{ kind: 'photo', width: 1440, height: 1080, description: 'লাল' }])
+      const { rows } = await db.query('select storage_path, size_bytes from media where id = $1', [first.media_id])
+      paths.push(rows[0].storage_path)
+      const seen = await fetch(`${API_URL}/storage/v1/object/public/media/${rows[0].storage_path}`)
+      expect([seen.status, seen.headers.get('content-type'), (await seen.arrayBuffer()).byteLength]).toEqual([200, 'image/jpeg', Number(rows[0].size_bytes)])
+      await call('remove_media', { post_id: made.post_id, media_id: first.media_id })
+
+      const clip = new Uint8Array(45 * 1024 * 1024) // nearly the largest that is allowed
+      const real = mp4({ seconds: 30 }), rest = new DataView(clip.buffer)
+      clip.set(real); rest.setUint32(real.length, clip.length - real.length); clip.set(new TextEncoder().encode('free'), real.length + 4)
+      const second = await call('add_media', { post_id: made.post_id, upload_id: await send(clip, 'video/mp4') })
+      expect(second.post.photos_and_videos).toMatchObject([{ kind: 'video', width: 1280, height: 720 }])
+      paths.push((await db.query('select storage_path from media where id = $1', [second.media_id])).rows[0].storage_path)
+
+      const [now] = (await call('get_calendar', { post_id: made.post_id })).posts
+      const ask = () => mcp.callTool({ name: 'approve_post', arguments: { post_id: made.post_id, revision: now.revision } }) as Promise<{ isError?: boolean; content: { text: string }[] }>
+      expect((await ask()).content[0].text).toMatch(/turned off/)
+      expect(await api('/rest/v1/rpc/claude_approval', claude, { body: { p_on: true } })).toMatchObject({ status: 403 })
+      expect(await api('/rest/v1/rpc/claude_approval', owner, { body: { p_on: true } })).toEqual({ status: 200, body: true })
+      expect(JSON.parse((await ask()).content[0].text)).toMatchObject({ approved: 1, post: { versions: [{ status: 'approved' }] } })
+      expect(forms).toEqual([expect.stringContaining('ছবি')])
+      expect(await call('hold_post', { post_id: made.post_id })).toMatchObject({ held: 1, post: { versions: [{ status: 'pending_approval' }] } })
+    } finally {
+      await api('/rest/v1/rpc/claude_approval', owner, { body: { p_on: false } })
+      const { rows } = await db.query('select id, inbox_path from private.uploads where post_id = $1', [made.post_id])
+      await service('/storage/v1/object/inbox', { method: 'DELETE', body: { prefixes: rows.map(r => r.inbox_path) } })
+      await service('/storage/v1/object/media', { method: 'DELETE', body: { prefixes: paths } })
+      await db.query('delete from posts where id = $1', [made.post_id])
+      await db.query('delete from media where brand_id = $1', [brand])
+    }
+  }, 90_000)
 
   it('does not accept the owner\'s dashboard token as Claude', async () => {
     const r = await fetch(MCP, { method: 'POST', headers: { authorization: `Bearer ${owner}` } })

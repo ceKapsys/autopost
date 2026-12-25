@@ -87,8 +87,9 @@ select vault.update_secret((select id from vault.secrets where name = 'worker_se
 Your public [data deletion page](../data-deletion.html) promises this within 30 days.
 
 1. Find one of their comments in **Comments**. Look under **Done** too.
-2. Open **This person asked to have their data deleted**, then **Delete their data**. This removes all their comments on
-   that platform, your replies as stored here, and their traces in the change log. They are not collected again.
+2. Press **⋯** next to the comment, then **Delete this person's data**, then keep **Hold to delete** pressed until it
+   fills. This removes all their comments on that platform, your replies as stored here, and their traces in the change
+   log. They are not collected again.
 3. If they also wrote on the other platform, do the same there.
 4. Make a new backup with `npm run backup`. Then delete older backup files, in both places you keep them: they still hold
    the old data. If you ever restore an older backup, delete the person's data again.
@@ -183,7 +184,7 @@ in between go out as soon as it is back, so be ready to press **Pause everything
 
 | Limit | What to do |
 |---|---|
-| Photos and videos | Use shorter or smaller videos, and add them closer to their date. Files are removed 7 days after publishing |
+| Photos and videos | Use shorter or smaller videos, and add them closer to their date. A file stays until its post is out, and is removed a day later |
 | Database | Tell me. It should take years to fill at the expected use, so something is probably wrong |
 | Function calls | Look at **Edge Functions** in Supabase to see which one is called so often |
 | Data transfer | Use fewer or smaller videos until the next billing month |

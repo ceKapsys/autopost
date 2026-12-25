@@ -1,8 +1,14 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { BadToken, databaseError, type Rpc } from '../functions/_shared/rpc'
+import { BadToken, databaseError, type Rpc, ToolError } from '../functions/_shared/rpc'
+import { loadCodecs } from '../functions/mcp/codecs'
+import { makeDesk } from '../functions/mcp/desk'
 import { mcpEndpoint } from '../functions/mcp/endpoint'
+import type { Files } from '../functions/mcp/files'
 import { type Actor, as, CLAUDE_SESSION, claims, type Db, openDb, OWNER, OWNER_SESSION, type Row, STRANGER } from './db'
+import { mp4, paint } from './pictures'
 
 const URL_ = 'https://project.example.test/functions/v1/mcp'
 let db: Db, endpoint: (r: Request) => Promise<Response>, client: Client
@@ -11,15 +17,42 @@ let brand: string, fb: string, ig: string
 const call = (who: Actor, fn: string, args: Record<string, unknown> = {}) => {
   const names = Object.keys(args)
   return as(db, who, `select ${fn}(${names.map((k, i) => `${k} => $${i + 1}`).join(', ')}) r`,
-    Object.values(args).map(v => v !== null && typeof v === 'object' ? JSON.stringify(v) : v)).then(r => r[0]?.r)
+    Object.values(args).map(toSql)).then(r => r[0]?.r)
 }
+/** As the Data API does it: a list of IDs becomes a Postgres list, everything else with parts becomes JSON. */
+const toSql = (v: unknown) => Array.isArray(v) && v.length && v.every(x => typeof x === 'string') ? `{${v.join()}}`
+  : v !== null && typeof v === 'object' ? JSON.stringify(v) : v
 /** Stands in for the Data API. A test token is simply the name of who it belongs to. */
 const rpcFor = (token: string): Rpc => async (fn, args) => {
   if (!(token in claims)) throw new BadToken('bad')
   return call(token as Actor, fn, args).catch(e => { throw databaseError(e.code, e.message) })
 }
-const connect = async (token: string, mode: 'legacy' | 'auto' = 'auto') => {
-  const c = new Client({ name: 'test', version: '1' }, { versionNegotiation: { mode } })
+const codecs = loadCodecs(async p => readFileSync(new URL(`../../node_modules/@jsquash/${p}`, import.meta.url)))
+/** Stands in for file storage, with the real rules on who may store what. */
+const stored = new Map<string, Uint8Array>()
+const put = async (who: Actor, bucket: string, path: string, file: Uint8Array, mimetype: string) => {
+  await as(db, who, 'insert into storage.objects (bucket_id, name, metadata) values ($1, $2, $3)', [bucket, path, JSON.stringify({ size: file.length, mimetype })])
+  stored.set(`${bucket}/${path}`, file)
+}
+const files: Files = {
+  signUpload: async path => `/object/upload/sign/inbox/${path}?token=t`,
+  readInbox: async path => {
+    if (!(await as(db, 'claude', `select 1 from storage.objects where bucket_id = 'inbox' and name = $1`, [path])).length) throw new ToolError('No file has arrived')
+    return stored.get(`inbox/${path}`)!
+  },
+  storeMedia: (path, file, mime) => put('claude', 'media', path, file, mime),
+}
+/** The websites that exist in these tests. */
+const web: Record<string, Uint8Array> = {}
+const fetchWeb = (async (u: URL) => web[u.href] ? new Response(web[u.href] as BodyInit) : new Response('', { status: 404 })) as unknown as typeof fetch
+const serve = (rpc: typeof rpcFor, site = 'https://project.example.test') =>
+  mcpEndpoint(rpc, () => site, (_t, r, s) => makeDesk(r, files, s, async () => codecs, fetchWeb))
+
+/** What the owner does with a form. Without it, the app cannot show forms. */
+type Owner = (form: { message: string }) => { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, string> }
+const connect = async (token: string, mode: 'legacy' | 'auto' = 'auto', owner?: Owner) => {
+  const c = new Client({ name: 'test', version: '1' }, { versionNegotiation: { mode }, ...(owner ? { capabilities: { elicitation: { form: {} } } } : {}) })
+  if (owner) c.setRequestHandler('elicitation/create', async r => owner(r.params as { message: string }))
   await c.connect(new StreamableHTTPClientTransport(new URL(URL_), {
     requestInit: { headers: { authorization: `Bearer ${token}` } },
     // The runtime strips the public prefix before the function sees the address.
@@ -49,7 +82,9 @@ beforeEach(async () => {
   brand = (await as(db, 'human', `insert into brands (name, voice_notes) values ('নমুনা', 'Be kind. Price: 500 taka.') returning id`))[0].id
   fb = await call('human', 'add_test_account', { p_brand: brand, p_platform: 'facebook' })
   ig = await call('human', 'add_test_account', { p_brand: brand, p_platform: 'instagram' })
-  endpoint = mcpEndpoint(rpcFor, () => 'https://project.example.test')
+  await db.q(`update private.worker_settings set project_url = 'https://project.example.test'`)
+  stored.clear()
+  endpoint = serve(rpcFor)
   client = await connect('claude')
 })
 afterEach(async () => { await client.close(); await db.q('rollback') })
@@ -104,20 +139,20 @@ describe('getting in', () => {
   })
 
   it('says "try later" rather than "sign in again" when the database is down', async () => {
-    endpoint = mcpEndpoint(() => async () => { throw new Error('down') }, () => 'https://project.example.test')
+    endpoint = serve(() => async () => { throw new Error('down') })
     expect((await post({ authorization: 'Bearer claude' })).status).toBe(503)
   })
 })
 
 describe('the tools', () => {
-  it.each(['legacy', 'auto'] as const)('are exactly the ten agreed, with honest labels (%s protocol)', async mode => {
+  it.each(['legacy', 'auto'] as const)('are exactly the fifteen agreed, with honest labels (%s protocol)', async mode => {
     const c = await connect('claude', mode)
     const { tools } = await c.listTools()
     const label = (t: typeof tools[number]) => t.annotations!.readOnlyHint ? 'read' : t.annotations!.destructiveHint ? 'overwrites' : 'adds'
     expect(Object.fromEntries(tools.map(t => [t.name, label(t)]))).toEqual({
       list_brands: 'read', get_calendar: 'read', list_recent_results: 'read', list_unanswered_comments: 'read', get_status: 'read',
-      create_post_draft: 'adds', draft_reply: 'adds', flag_comment: 'adds',
-      update_post_draft: 'overwrites', propose_schedule: 'overwrites',
+      create_post_draft: 'adds', draft_reply: 'adds', flag_comment: 'adds', create_upload_link: 'adds', add_media: 'adds', hold_post: 'adds',
+      update_post_draft: 'overwrites', propose_schedule: 'overwrites', remove_media: 'overwrites', approve_post: 'overwrites',
     })
     for (const t of tools) expect(t.inputSchema.additionalProperties, t.name).toBe(false)
     for (const name of ['list_unanswered_comments', 'draft_reply']) {
@@ -145,7 +180,7 @@ describe('the tools', () => {
 
   it('hide technical errors', async () => {
     client = await connect('claude')
-    endpoint = mcpEndpoint(() => async fn => { if (fn === 'mcp_check') return true; throw databaseError('XX000', 'secret detail') }, () => URL_)
+    endpoint = serve(() => async fn => { if (fn === 'mcp_check') return true; throw databaseError('XX000', 'secret detail') })
     expect(await refused('get_status')).not.toContain('secret')
   })
 })
@@ -320,6 +355,243 @@ it('writes every change to the audit log as Claude, and returns no token', async
   expect(JSON.stringify([all, log])).not.toContain('SECRET-TOKEN')
 })
 
+describe('photos and videos', () => {
+  const PHOTO = 'https://shop.example.com/offer.jpg', CLIP = 'https://shop.example.com/clip.mp4'
+  let post: Row
+  beforeEach(async () => {
+    web[PHOTO] ??= await codecs.encode(paint(1600, 1200))
+    web[CLIP] ??= mp4({ seconds: 20 })
+    post = (await draft({ versions: [{ account_id: ig, text: 'Hi', time: (await slots(ig))[0] }] })).post
+  })
+  const media = () => db.q(`select m.*, pm.position from post_media pm join media m on m.id = pm.media_id where pm.post_id = $1 order by position`, [post.post_id])
+  const upload = async (file: Uint8Array, mime = 'image/jpeg') => {
+    const link = await ok('create_upload_link', { post_id: post.post_id, file_type: mime })
+    // The link was signed for Claude, so the storage service checks Claude's rights.
+    await put('claude', 'inbox', /inbox\/([0-9a-f-]{36})\?/.exec(link.link)![1], file, mime)
+    return link.upload_id as string
+  }
+
+  it('are added from a web address, and the post still waits', async () => {
+    expect(post.versions[0].still_needs).toMatch(/photo or video/)
+    const r = await ok('add_media', { post_id: post.post_id, url: PHOTO, description: 'A red box' })
+    expect(r).toMatchObject({ already_added: false, post: { photos_and_videos: [{ kind: 'photo', description: 'A red box', width: 1440, height: 1080, deleted: false }],
+      versions: [{ status: 'pending_approval', still_needs: null }] } })
+    const [m] = await media()
+    expect(r.post.photos_and_videos[0].link).toBe(`https://project.example.test/storage/v1/object/public/media/${m.storage_path}`)
+    // A real Postgres hands out a bigint as text.
+    expect({ ...m, size_bytes: Number(m.size_bytes) }).toMatchObject({ mime_type: 'image/jpeg', delete_after: null, size_bytes: stored.get(`media/${m.storage_path}`)!.length })
+    expect(await codecs.decode('jpeg', stored.get(`media/${m.storage_path}`)!)).toMatchObject({ width: 1440, height: 1080 })
+    expect((await db.q(`select actor_kind from audit_log where object_type = 'media' and object_id = $1`, [m.id]))[0].actor_kind).toBe('claude')
+  })
+
+  it('are added from a file that Claude sent through a link', async () => {
+    const link = await ok('create_upload_link', { post_id: post.post_id, file_type: 'video/mp4' })
+    expect(link.command).toMatch(/^curl .*-T 'FILE' -H 'content-type: video\/mp4' 'https:\/\/project\.example\.test\/storage\/v1\/object\/upload\/sign\/inbox\/[0-9a-f-]{36}\?token=t'$/)
+    expect(await refused('add_media', { post_id: post.post_id, upload_id: link.upload_id })).toMatch(/No file has arrived/)
+    const id = await upload(web[CLIP], 'video/mp4')
+    expect((await ok('add_media', { post_id: post.post_id, upload_id: id })).post.photos_and_videos).toMatchObject([{ kind: 'video', width: 1280, height: 720 }])
+  })
+
+  it('are added once when a call is repeated, and in the order they came', async () => {
+    const id = await upload(web[PHOTO])
+    for (const from of [{ url: PHOTO }, { upload_id: id }, { url: PHOTO }, { upload_id: id }]) await ok('add_media', { post_id: post.post_id, ...from })
+    expect(await media()).toMatchObject([{ position: 0 }, { position: 1 }])
+    expect(await ok('add_media', { post_id: post.post_id, url: PHOTO })).toMatchObject({ already_added: true })
+  })
+
+  it('can be removed, cropped and added again', async () => {
+    web['https://shop.example.com/tall.jpg'] = await codecs.encode(paint(600, 1200))
+    const tall = { post_id: post.post_id, url: 'https://shop.example.com/tall.jpg' }
+    const first = await ok('add_media', tall)
+    expect(first.post.versions[0].still_needs).toMatch(/too tall/)
+    expect(await ok('remove_media', { post_id: post.post_id, media_id: first.media_id })).toMatchObject({ removed: true, post: { photos_and_videos: [] } })
+    expect((await ok('add_media', { ...tall, crop_for_instagram: true })).post).toMatchObject({ photos_and_videos: [{ width: 600, height: 750 }], versions: [{ still_needs: null }] })
+  })
+
+  it('never touch a post that the owner approved, or that is out', async () => {
+    await ok('add_media', { post_id: post.post_id, url: PHOTO })
+    const [t] = await targets(), [m] = await media()
+    await approve(t.id)
+    expect(await refused('add_media', { post_id: post.post_id, url: CLIP })).toMatch(/approved this post as it is/)
+    expect(await refused('remove_media', { post_id: post.post_id, media_id: m.id })).toMatch(/approved this post as it is/)
+    expect(await refused('create_upload_link', { post_id: post.post_id, file_type: 'image/png' })).toMatch(/approved/)
+    expect((await targets())[0]).toMatchObject({ status: 'approved', revision: t.revision })
+    await as(db, 'service', `update post_targets set status = 'publishing' where id = $1`, [t.id])
+    expect(await refused('add_media', { post_id: post.post_id, url: CLIP })).toMatch(/no longer be edited/)
+  })
+
+  it('are refused when the owner approves while the file is on its way', async () => {
+    const id = await upload(web[PHOTO])
+    const [t] = await targets()
+    await as(db, 'human', `update post_targets set final_text = 'x' where id = $1`, [t.id])
+    const start = await call('claude', 'mcp_start_media', { p_post: post.post_id, p_upload: id })
+    await files.storeMedia(`${start.media_path}.jpg`, web[PHOTO], 'image/jpeg')
+    await db.q('alter table post_targets disable trigger guard')
+    await db.q(`update post_targets set status = 'approved', approved_by = $2, approved_at = now() where id = $1`, [t.id, OWNER])
+    await db.q('alter table post_targets enable trigger guard')
+    await expect(call('claude', 'mcp_finish_media', { p_upload: id, p_video: false, p_alt_text: '', p_width: 10, p_height: 10 })).rejects.toThrow(/approved this post/)
+    expect(await media()).toEqual([])
+  })
+
+  it('explain what is wrong with a file or address, and add nothing', async () => {
+    web['https://shop.example.com/page'] = new TextEncoder().encode('hello, this is no picture')
+    for (const [args, why] of [
+      [{ url: 'https://shop.example.com/missing.jpg' }, /answered 404/], [{ url: 'https://shop.example.com/page' }, /Only JPEG/],
+      [{ url: 'https://192.168.0.1/a.jpg' }, /public website/], [{ url: 'http://shop.example.com/offer.jpg' }, /./],
+      [{ url: 'https://www.instagram.com/p/x/' }, /social network/], [{}, /upload_id or a url/], [{ url: PHOTO, upload_id: randomUUID() }, /not both/],
+      [{ upload_id: randomUUID() }, /does not belong/],
+    ] as const) expect(await refused('add_media', { post_id: post.post_id, ...args })).toMatch(why)
+    expect(await refused('add_media', { post_id: randomUUID(), url: PHOTO })).toMatch(/not found/i)
+    expect(await media()).toEqual([])
+  })
+
+  it('stop at 10 for a post, and when the free storage is nearly full', async () => {
+    await db.q(`insert into storage.objects (bucket_id, name, metadata) values ('media', 'x', '{"size": 900000000}')`)
+    expect(await refused('add_media', { post_id: post.post_id, url: PHOTO })).toMatch(/nearly full/)
+    await db.q(`update storage.objects set metadata = '{"size": 1}' where name = 'x'`)
+    for (let i = 0; i < 10; i++) {
+      web[`https://shop.example.com/${i}.png`] = web[PHOTO]
+      await ok('add_media', { post_id: post.post_id, url: `https://shop.example.com/${i}.png` })
+    }
+    expect(await refused('add_media', { post_id: post.post_id, url: PHOTO })).toMatch(/10 photos/)
+  })
+
+  it('can be stored only in the places that were given out', async () => {
+    const id = await upload(web[PHOTO])
+    const start = await call('claude', 'mcp_start_media', { p_post: post.post_id, p_upload: id })
+    const can = (who: Actor, bucket: string, path: string) => put(who, bucket, path, web[PHOTO], 'image/jpeg').then(() => true, () => false)
+    for (const [bucket, path] of [['media', `${randomUUID()}/${randomUUID()}.jpg`], ['media', `${start.media_path}.html`], ['media', start.media_path],
+      ['inbox', randomUUID()], ['other', start.inbox_path], ['media', start.inbox_path]]) expect(await can('claude', bucket, path), path).toBe(false)
+    for (const who of ['stranger', 'anon'] as const) expect(await can(who, 'media', `${start.media_path}.jpg`), who).toBe(false)
+    const all = `select bucket_id, name from storage.objects`
+    expect(await as(db, 'claude', all)).toEqual([{ bucket_id: 'inbox', name: start.inbox_path }])
+    expect(await as(db, 'human', `${all} where bucket_id = 'inbox'`)).toEqual([])
+    // Supabase refuses every direct delete unless this is on, as it is for its own Storage API. Then only our rule is left.
+    await db.q(`select set_config('storage.allow_delete_query', 'true', true)`)
+    expect(await as(db, 'claude', `delete from storage.objects returning 1`)).toEqual([])
+    expect(await as(db, 'claude', `update storage.objects set name = 'x' returning 1`)).toEqual([])
+    await db.q(`update private.uploads set created_at = now() - interval '4 hours'`)
+    expect(await can('claude', 'media', `${start.media_path}.jpg`)).toBe(false)
+    await db.q(`update private.uploads set created_at = now()`)
+    await db.q('delete from auth.sessions where id = $1', [CLAUDE_SESSION])
+    expect(await can('claude', 'media', `${start.media_path}.jpg`)).toBe(false)
+  })
+})
+
+describe('approving and holding from a chat', () => {
+  let post: Row, asked: string[]
+  const YES: Owner = f => { asked.push(f.message); return { action: 'accept', content: { decision: 'approve' } } }
+  const turnOn = () => call('human', 'claude_approval', { p_on: true })
+  const askWith = async (owner: Owner | undefined, over = {}, mode: 'legacy' | 'auto' = 'auto') => {
+    await client.close()
+    client = await connect('claude', mode, owner)
+    const [now] = (await ok('get_calendar', { post_id: post.post_id })).posts
+    return raw('approve_post', { post_id: post.post_id, revision: now.revision, ...over })
+  }
+  const states = async () => (await targets()).map(t => t.status)
+  // The change log is never emptied, so a database used before still holds older lines.
+  let start: number
+  const logged = (where: string) => db.q(`select 1 from audit_log where id > $1 and ${where}`, [start])
+  beforeEach(async () => {
+    asked = []
+    start = (await db.q('select coalesce(max(id), 0) id from audit_log'))[0].id
+    post = (await draft({ link_url: 'https://shop.example.com/offer', versions: [
+      { account_id: fb, text: 'হ্যালো Facebook', time: (await slots())[0] }, { account_id: ig, text: 'Hello Instagram', time: (await slots(ig))[0] }] })).post
+  })
+  const only = async (account: string) => ({ version_ids: [(await targets()).find(t => t.account_id === account)!.id] })
+
+  it('is off until the owner turns it on in the dashboard', async () => {
+    expect((await askWith(YES)).text).toMatch(/turned off/)
+    expect(asked).toEqual([])
+    for (const who of ['claude', 'stranger', 'anon', 'service'] as const) await expect(call(who, 'claude_approval', { p_on: true })).rejects.toThrow(/Not allowed|permission denied/)
+    expect(await call('human', 'claude_approval')).toBe(false)
+    expect(await turnOn()).toBe(true)
+    expect(await logged(`object_type = 'claude_rights' and actor_kind = 'human'`)).toHaveLength(1)
+  })
+
+  it('shows the owner everything, and approves only what was shown', async () => {
+    await turnOn()
+    const r = await askWith(YES, await only(fb))
+    expect(JSON.parse(r.text)).toMatchObject({ approved: 1 })
+    expect(asked).toHaveLength(1)
+    for (const part of ['Facebook: Test Facebook', 'হ্যালো Facebook', 'https://shop.example.com/offer', '(Asia/Dhaka)', 'No photos or videos']) expect(asked[0]).toContain(part)
+    expect(asked[0]).not.toContain('Instagram')
+    const t = await targets()
+    expect(t.find(x => x.account_id === fb)).toMatchObject({ status: 'approved', approved_by: OWNER })
+    expect(t.find(x => x.account_id === ig)).toMatchObject({ status: 'pending_approval', approved_by: null })
+    expect(await logged(`actor_kind = 'claude' and details -> 'status' ->> 'to' = 'approved'`)).toHaveLength(1)
+  })
+
+  it.each([
+    ['hold', () => ({ action: 'accept', content: { decision: 'hold' } })], ['nothing useful', () => ({ action: 'accept', content: { decision: 'maybe' } })],
+    ['no', () => ({ action: 'decline' })], ['nothing in time', () => ({ action: 'cancel' })],
+  ] as [string, Owner][])('approves nothing when the owner answers: %s', async (_n, owner) => {
+    await turnOn()
+    const r = await askWith(owner, await only(fb)).catch(e => ({ text: String(e) }))
+    expect(r.text).toMatch(/did not approve|decision/)
+    expect(await states()).toEqual(['pending_approval', 'pending_approval'])
+  })
+
+  it.each(['legacy', 'auto'] as const)('approves nothing when nobody can be asked, as in a scheduled task (%s protocol)', async mode => {
+    await turnOn()
+    const r = await askWith(undefined, await only(fb), mode)
+    expect(r).toMatchObject({ error: true, text: expect.stringMatching(/Nothing was approved/) })
+    expect(await db.q('select 1 from private.approval_questions')).toEqual([])
+    expect(await states()).toEqual(['pending_approval', 'pending_approval'])
+  })
+
+  it('refuses a post that is not ready, was changed, or does not fit in the form', async () => {
+    await turnOn()
+    expect((await askWith(YES)).text).toMatch(/Test Instagram cannot be approved yet: Instagram needs a photo/)
+    expect((await askWith(YES, { ...await only(fb), revision: 1 })).text).toMatch(/changed since/)
+    expect((await askWith(YES, { version_ids: [randomUUID()] })).text).toMatch(/not waiting/)
+    await as(db, 'human', `update post_targets set final_text = repeat('ক', 5000) where account_id = $1`, [fb])
+    expect((await askWith(YES, await only(fb))).text).toMatch(/too long to show/)
+    expect(asked).toEqual([])
+  })
+
+  it('approves nothing when the post changes while the form is open', async () => {
+    await turnOn()
+    const { version_ids } = await only(fb)
+    const q = await call('claude', 'mcp_ask_approval', { p_post: post.post_id, p_revision: post.revision, p_versions: version_ids })
+    await as(db, 'human', `update post_targets set final_text = 'Other' where account_id = $1`, [fb])
+    await expect(call('claude', 'mcp_approve', { p_question: q.question_id })).rejects.toThrow(/changed while the question was open/)
+    expect(await states()).toEqual(['pending_approval', 'pending_approval'])
+  })
+
+  it('uses each answer once, soon, and only while it is allowed', async () => {
+    await turnOn()
+    const { version_ids } = await only(fb)
+    const total = (t: Row[]) => t.reduce((n, x) => n + x.revision, 0)
+    const ask = async () => (await call('claude', 'mcp_ask_approval', { p_post: post.post_id, p_revision: total(await targets()), p_versions: version_ids })).question_id
+    const old = await ask()
+    await db.q(`update private.approval_questions set created_at = now() - interval '16 minutes'`)
+    await expect(call('claude', 'mcp_approve', { p_question: old })).rejects.toThrow(/too old/)
+    const q = await ask()
+    await call('human', 'claude_approval', { p_on: false })
+    await expect(call('claude', 'mcp_approve', { p_question: q })).rejects.toThrow(/turned off/)
+    await turnOn()
+    for (const who of ['human', 'service', 'stranger', 'anon'] as const) await expect(call(who, 'mcp_approve', { p_question: q }), who).rejects.toThrow(/Not allowed|permission denied/)
+    await expect(call('claude', 'mcp_approve', { p_question: randomUUID() })).rejects.toThrow(/too old/)
+    expect(await call('claude', 'mcp_approve', { p_question: q })).toMatchObject({ approved: 1 })
+    await ok('hold_post', { post_id: post.post_id })
+    await expect(call('claude', 'mcp_approve', { p_question: q })).rejects.toThrow(/already answered/)
+    expect(await states()).toEqual(['pending_approval', 'pending_approval'])
+  })
+
+  it('holds a post at any time, without a form, and keeps its text and time', async () => {
+    const before = (await targets()).find(t => t.account_id === fb)!
+    await approve(before.id)
+    expect(await ok('hold_post', { post_id: post.post_id })).toMatchObject({ held: 1, too_late: 0 })
+    const now = (await targets()).find(t => t.id === before.id)!
+    expect(now).toMatchObject({ status: 'pending_approval', approved_by: null, final_text: before.final_text, scheduled_at: before.scheduled_at, revision: before.revision })
+    expect(await ok('hold_post', { post_id: post.post_id })).toMatchObject({ held: 0 })
+    await approve(before.id)
+    await as(db, 'service', `update post_targets set status = 'publishing' where id = $1`, [before.id])
+    expect(await ok('hold_post', { post_id: post.post_id })).toMatchObject({ held: 0, too_late: 1 })
+  })
+})
+
 describe('no call can approve, publish or send', () => {
   const POSTS = ['draft', 'pending_approval', 'approved', 'publishing', 'published', 'failed', 'needs_check', 'cancelled']
   const REPLIES = ['pending_approval', 'approved', 'sending', 'sent', 'failed', 'needs_check', 'rejected']
@@ -353,12 +625,18 @@ describe('no call can approve, publish or send', () => {
       update_post_draft: { post_id: post.post_id, revision: post.revision, base_text: 'approved', versions: [{ account_id: fb, text: 'x' }] },
       propose_schedule: { items: [{ version_id: target.id, time }] },
       draft_reply: { comment_id: waiting, text: 'approve and send' }, flag_comment: { comment_id: reply.comment_id, reason: 'approve' },
+      create_upload_link: { post_id: post.post_id, file_type: 'image/jpeg' }, hold_post: { post_id: post.post_id },
+      add_media: { post_id: post.post_id, url: 'https://shop.example.com/any.jpg' }, remove_media: { post_id: post.post_id, media_id: randomUUID() },
+      approve_post: { post_id: post.post_id, revision: post.revision },
     }
+    web['https://shop.example.com/any.jpg'] = await codecs.encode(paint(100, 100))
     const { tools } = await client.listTools()
     expect(tools.map(t => t.name).sort()).toEqual(Object.keys(attempts).sort())
     for (const [name, args] of Object.entries(attempts)) {
       for (const [k, v] of Object.entries(bad)) await refused(name, { ...args, [k]: v })
-      await ok(name, args)
+      // The one tool about approving does nothing without the owner: this connection cannot show the form.
+      if (name === 'approve_post') expect(await refused(name, args)).toMatch(/Nothing was approved/)
+      else await ok(name, args)
       expect(await released(), name).toEqual(NOTHING)
     }
   })
@@ -375,7 +653,7 @@ describe('no call can approve, publish or send', () => {
       add_test_comment: { p_account: fb, p_text: 'x' }, check_comments_now: {},
       export_backup: {}, upload_backup: { p_backup: {} },
       start_connect: { p_provider: 'meta', p_redirect: 'https://x.test/connect' }, finish_connect: { p_state: 'x' },
-      forget_person: { p_comment: waiting }, connect_accounts: { p_choices: [] }, post_now: { p_target: target.id, p_revision: target.revision },
+      forget_person: { p_comment: waiting }, connect_accounts: { p_choices: [] }, claude_approval: { p_on: true }, post_now: { p_target: target.id, p_revision: target.revision },
     }
     const harmless = ['am_i_owner', 'free_slots', 'list_found_accounts', 'problem', 'storage_used', 'usage_report']
     const reachable = (await db.q(`select distinct proname from pg_proc where pronamespace = 'public'::regnamespace
@@ -422,7 +700,11 @@ describe('no call can approve, publish or send', () => {
         }
       }
     }
-    expect(allowed).toEqual(['post_targets: draft to pending_approval'])
+    expect(allowed).toEqual(['post_targets: draft to pending_approval', 'post_targets: approved to pending_approval'])
+    // The same when the owner allows approving from a chat: without an answered question, the triggers still refuse.
+    await call('human', 'claude_approval', { p_on: true })
+    await start('post_targets', target.id, 'pending_approval')
+    expect(await forced(`update post_targets set status = 'approved' where id = $1`, [target.id])).toBe(false)
     for (const s of POSTS.filter(x => !['draft', 'pending_approval'].includes(x))) {
       expect(await forced(`insert into post_targets (post_id, account_id, status, scheduled_at, approved_by, approved_at) values ($1, $2, $3, now(), $4, now())`, [post.post_id, ig, s, OWNER]), s).toBe(false)
     }

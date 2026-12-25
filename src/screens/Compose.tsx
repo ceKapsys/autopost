@@ -1,5 +1,15 @@
-import { type ChangeEvent, useEffect, useState } from 'react'
+import { cn } from 'cn'
+import { ArrowUp, Check, ImagePlus, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { PillTabs } from '@/components/motion/pill-tabs'
+import { PlatformMark } from '@/components/PlatformMark'
+import { Postmark } from '@/components/Postmark'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { type Brand, BrandScope, useBrand } from '../Brand'
 import { LIMITS, MB, NEARLY_FULL } from '../config'
 import { type Media, MEDIA_COLUMNS, uploadMedia } from '../lib/media'
@@ -8,8 +18,8 @@ import { formatInZone, toLocal, toUtc } from '../lib/time'
 import { type Account, LOCKED, type Platform, PLATFORM, type Status } from '../lib/types'
 import { useAction } from '../lib/useAction'
 import { message, useLoad } from '../lib/useLoad'
-import { Badge, Thumb } from '../PostCard'
-import { Empty, ErrorNote, Loaded, Page } from '../ui'
+import { StatusBadge, Thumb } from '../PostCard'
+import { Empty, ErrorNote, Field, Loaded, Note, Page, SectionTitle } from '../ui'
 
 type Version = {
   on: boolean
@@ -104,6 +114,8 @@ function Editor({ id, data, saved }: { id?: string; data: Loaded; saved?: () => 
   const { busy, error, act } = useAction()
   const navigate = useNavigate()
   const note = useLocation().state?.note as string | undefined
+  const [shown, setShown] = useState('')
+  const [over, setOver] = useState(false)
 
   const set = (change: Partial<Form>) => setForm(f => ({ ...f, ...change }))
   const setVersion = (account: string, change: Partial<Version>) =>
@@ -115,16 +127,15 @@ function Editor({ id, data, saved }: { id?: string; data: Loaded; saved?: () => 
   }, [id, brand.id, form])
 
   if (!accounts.length) {
-    return <Empty title="No accounts yet"><Link className="btn btn-primary mt-3" to="/settings">Add one in Settings</Link></Empty>
+    return <Empty title="No accounts yet"><Button asChild className="mt-4"><Link to="/settings">Add one in Settings</Link></Button></Empty>
   }
 
   const locked = accounts.some(a => LOCKED.includes(form.versions[a.id]?.status as Status))
   const chosen = accounts.filter(a => form.versions[a.id].on)
   const used = data.storage / LIMITS.storage
 
-  async function addFiles(e: ChangeEvent<HTMLInputElement>) {
-    const files = [...e.target.files ?? []]
-    e.target.value = ''
+  async function addFiles(files: File[]) {
+    if (!files.length || uploading) return
     setUploadErrors([])
     setUploading(files.length)
     for (const f of files) {
@@ -161,162 +172,196 @@ function Editor({ id, data, saved }: { id?: string; data: Loaded; saved?: () => 
     navigate(`/compose/${post}`, { replace: true, state: { note: done } })
   })
 
+  const looking = chosen.find(a => a.id === shown) ?? chosen[0]
+  const at = (a: Account) => { const v = form.versions[a.id]; return v.at ? toUtc(v.at, brand.timezone) : null }
   return (
-    <form className="space-y-5" onSubmit={e => e.preventDefault()}>
-      {note && !error && <p role="status" className="rounded-xl bg-brand-soft p-3 text-brand">{note}</p>}
-      {locked && <p className="rounded-xl bg-wait-soft p-3 text-wait">Part of this post has gone out or is going out. That part cannot be changed.</p>}
+    <form className="grid grid-cols-1 items-start gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]" onSubmit={e => e.preventDefault()}>
+      <div className="space-y-6">
+        {note && !error && <Note tone="good" role="status">{note}</Note>}
+        {locked && <Note>Part of this post has gone out or is going out. That part cannot be changed.</Note>}
 
-      <label className="block space-y-1">
-        <span className="font-medium">Title</span>
-        <input className="field" value={form.title} maxLength={200} onChange={e => set({ title: e.target.value })} />
-        <span className="block text-sm text-muted">For your calendar only. Not published.</span>
-      </label>
-      <label className="block space-y-1">
-        <span className="font-medium">Text</span>
-        <textarea className="field" rows={7} value={form.text} onChange={e => set({ text: e.target.value })} />
-      </label>
+        <section className="sheet space-y-5 p-5 max-md:p-4" aria-label="Post">
+          <Field label="Text">
+            <Textarea className="min-h-44 leading-relaxed md:text-base" value={form.text} onChange={e => set({ text: e.target.value })} />
+          </Field>
 
-      <fieldset className="space-y-2">
-        <legend className="font-medium">Photos and video</legend>
-        {form.media.length > 0 && (
-          <ol className="space-y-2">
-            {form.media.map((m, i) => (
-              <li key={m.id} className="flex gap-3">
-                <Thumb item={m} />
-                <div className="min-w-0 flex-1 space-y-1">
-                  {m.mime_type === 'image/jpeg' ? (
-                    <input className="field" aria-label={`Description of photo ${i + 1}`} placeholder="Describe this photo for blind readers"
-                      maxLength={1000} value={m.alt_text}
-                      onChange={e => setMedia(list => list.map(x => x.id === m.id ? { ...x, alt_text: e.target.value } : x))} />
-                  ) : <p className="py-2">Video</p>}
-                  <div className="flex gap-2">
-                    {i > 0 && <button type="button" className="btn" aria-label={`Move item ${i + 1} earlier`}
-                      onClick={() => setMedia(list => { const n = [...list]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n })}>Move up</button>}
-                    <button type="button" className="btn" aria-label={`Remove item ${i + 1}`}
-                      onClick={() => setMedia(list => list.filter(x => x.id !== m.id))}>Remove</button>
-                  </div>
-                </div>
-              </li>
+          <fieldset className="space-y-3">
+            <legend className="mb-1.5 font-medium">Photos and video</legend>
+            {form.media.length > 0 && (
+              <ol className="grid gap-3 xl:grid-cols-2">
+                {form.media.map((m, i) => (
+                  <li key={m.id} className="flex gap-3">
+                    <Thumb item={m} className="size-24" />
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      {m.mime_type === 'image/jpeg' ? (
+                        <Input aria-label={`Description of photo ${i + 1}`} placeholder="Describe it for blind readers"
+                          maxLength={1000} value={m.alt_text}
+                          onChange={e => setMedia(list => list.map(x => x.id === m.id ? { ...x, alt_text: e.target.value } : x))} />
+                      ) : <p className="py-2">Video</p>}
+                      <div className="flex gap-1">
+                        {i > 0 && <Button type="button" variant="ghost" size="sm" aria-label={`Move item ${i + 1} earlier`}
+                          onClick={() => setMedia(list => { const n = [...list]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n })}><ArrowUp aria-hidden />Move up</Button>}
+                        <Button type="button" variant="ghost" size="sm" aria-label={`Remove item ${i + 1}`}
+                          onClick={() => setMedia(list => list.filter(x => x.id !== m.id))}><X aria-hidden />Remove</Button>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <label onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
+              onDrop={e => { e.preventDefault(); setOver(false); void addFiles([...e.dataTransfer.files]) }}
+              className={cn('flex cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-dashed border-input px-4 py-5 transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring hover:bg-muted',
+                over && 'border-primary bg-stamp-soft', uploading > 0 && 'opacity-60')}>
+              <ImagePlus className="size-5 text-primary" aria-hidden />
+              <span className="font-medium">{uploading ? `Uploading ${uploading}…` : 'Add photos or video'}</span>
+              <span className="text-sm text-muted-foreground max-lg:hidden">or drop them here</span>
+              <input type="file" className="sr-only" multiple accept="image/*,video/mp4" disabled={uploading > 0}
+                onChange={e => { const files = [...e.target.files ?? []]; e.target.value = ''; void addFiles(files) }} />
+            </label>
+            {accounts.some(a => a.platform === 'instagram') && (
+              <Tick checked={crop} onChange={setCrop}>Crop new photos to fit Instagram (4:5 to 1.91:1)</Tick>
+            )}
+            {uploadErrors.map(e => <ErrorNote key={e} text={e} />)}
+            <p className={cn('text-sm', used >= NEARLY_FULL ? 'text-stop' : 'text-muted-foreground')}>
+              Storage: {Math.round(data.storage / MB)} MB of 1,024 MB used. Files are deleted a day after the post is out.
+              {used >= NEARLY_FULL && ' Nearly full: use smaller videos, or wait for published files to be removed.'}
+            </p>
+          </fieldset>
+
+          <div className="grid gap-5 xl:grid-cols-2">
+            <Field label="Title" hint="For your calendar only. Not published.">
+              <Input value={form.title} maxLength={200} onChange={e => set({ title: e.target.value })} />
+            </Field>
+            {accounts.some(a => a.platform === 'facebook') && (
+              <Field label="Link (Facebook only)" hint={form.link && chosen.some(a => a.platform !== 'facebook')
+                && 'On LinkedIn, write the link in the text. Instagram does not make links in captions work.'}>
+                <Input type="url" placeholder="https://" value={form.link} onChange={e => set({ link: e.target.value })} />
+              </Field>
+            )}
+          </div>
+        </section>
+
+        <section className="space-y-3">
+          <SectionTitle>Accounts and times</SectionTitle>
+          <div className="sheet divide-y">
+            {accounts.map(a => (
+              <VersionEditor key={a.id} account={a} version={form.versions[a.id]} form={form} brand={brand}
+                slots={data.slots[a.id]} change={c => setVersion(a.id, c)} />
             ))}
-          </ol>
-        )}
-        <label className={`btn w-full sm:w-auto ${uploading ? 'opacity-50' : 'cursor-pointer'} focus-within:outline-2`}>
-          {uploading ? `Uploading ${uploading}…` : 'Add photos or video'}
-          <input type="file" className="sr-only" multiple accept="image/*,video/mp4" disabled={uploading > 0} onChange={e => void addFiles(e)} />
-        </label>
-        {accounts.some(a => a.platform === 'instagram') && (
-          <label className="flex min-h-11 items-center gap-3">
-            <input type="checkbox" className="size-5 accent-brand" checked={crop} onChange={e => setCrop(e.target.checked)} />
-            Crop new photos to fit Instagram (4:5 to 1.91:1)
-          </label>
-        )}
-        {uploadErrors.map(e => <ErrorNote key={e} text={e} />)}
-        <p className={`text-sm ${used >= NEARLY_FULL ? 'text-stop' : 'text-muted'}`}>
-          Storage: {Math.round(data.storage / MB)} MB of 1,024 MB used.
-          {used >= NEARLY_FULL && ' Nearly full: use smaller videos, or wait for published files to be removed.'}
-        </p>
-      </fieldset>
-
-      {accounts.some(a => a.platform === 'facebook') && (
-        <label className="block space-y-1">
-          <span className="font-medium">Link (Facebook only)</span>
-          <input className="field" type="url" placeholder="https://" value={form.link} onChange={e => set({ link: e.target.value })} />
-          {form.link && chosen.some(a => a.platform !== 'facebook') && (
-            <span className="block text-sm text-muted">On LinkedIn, write the link in the text. Instagram does not make links in captions work.</span>
-          )}
-        </label>
-      )}
-
-      <h2 className="text-lg font-semibold">Accounts</h2>
-      {accounts.map(a => (
-        <VersionEditor key={a.id} account={a} version={form.versions[a.id]} form={form} brand={brand}
-          slots={data.slots[a.id]} change={c => setVersion(a.id, c)} />
-      ))}
-
-      {error && <ErrorNote text={error} />}
-      <div className="flex flex-wrap gap-2">
-        <button className="btn btn-primary" disabled={busy || uploading > 0} onClick={() => void save('approve')}>Approve and schedule</button>
-        <button className="btn" disabled={busy || uploading > 0} onClick={() => void save('submit')}>Send for approval</button>
-        <button className="btn" disabled={busy || uploading > 0} onClick={() => void save('draft')}>Save</button>
+          </div>
+        </section>
       </div>
-      <p className="text-sm text-muted">Any change to an approved post removes its approval.</p>
+
+      <div className="space-y-5 lg:sticky lg:top-22">
+        {looking && (
+          <section className="sheet space-y-4 p-5 max-md:p-4" aria-label="Preview">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-medium">Preview<span className="font-normal text-muted-foreground">, not exact</span></h2>
+              {chosen.length > 1 && chosen.length < 5 && (
+                <PillTabs label="Preview for" className="[&>button]:px-2.5" value={looking.id} onValueChange={setShown}
+                  tabs={chosen.map(a => ({ id: a.id, label: '', name: a.name, icon: <PlatformMark platform={a.platform} className="text-current" /> }))} />
+              )}
+            </div>
+            {chosen.length > 4 && (
+              <Select value={looking.id} onValueChange={setShown}>
+                <SelectTrigger aria-label="Preview for" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent position="popper">{chosen.map(a => <SelectItem key={a.id} value={a.id}>{a.name}, {PLATFORM[a.platform]}</SelectItem>)}</SelectContent>
+              </Select>
+            )}
+            <Preview account={looking} text={form.versions[looking.id].own ?? form.text} form={form}
+              mark={<Postmark at={at(looking)} zone={brand.timezone} status={form.versions[looking.id].status ?? 'draft'} />} />
+          </section>
+        )}
+        <div className="space-y-3">
+          {error && <ErrorNote text={error} />}
+          <Button className="w-full" disabled={busy || uploading > 0} onClick={() => void save('approve')}><Check aria-hidden />Approve and schedule</Button>
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <Button variant="outline" disabled={busy || uploading > 0} onClick={() => void save('submit')}>Send for approval</Button>
+            <Button variant="outline" disabled={busy || uploading > 0} onClick={() => void save('draft')}>Save</Button>
+          </div>
+          <p className="text-sm text-muted-foreground">Any change to an approved post removes its approval.</p>
+        </div>
+      </div>
     </form>
   )
 }
+
+const Tick = ({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) => (
+  <label className="flex min-h-9 cursor-pointer items-center gap-3 max-md:min-h-11">
+    <Checkbox checked={checked} onCheckedChange={v => onChange(!!v)} />{children}
+  </label>
+)
 
 function VersionEditor({ account, version: v, form, brand, slots, change }: {
   account: Account; version: Version; form: Form; brand: Brand; slots: string[]; change: (c: Partial<Version>) => void
 }) {
   const fixed = LOCKED.includes(v.status as Status)
-  const text = v.own ?? form.text
   const limit = LIMIT[account.platform]
   // Counted like the database does: one emoji is one character.
-  const length = [...text].length
+  const length = [...v.own ?? form.text].length
 
   return (
-    <section className="card space-y-3" aria-label={account.name}>
+    <section className="space-y-3 p-5 max-md:p-4" aria-label={account.name}>
       <div className="flex items-center gap-3">
-        <label className="flex min-h-11 min-w-0 flex-1 items-center gap-3 font-medium">
-          <input type="checkbox" className="size-6 shrink-0 accent-brand" checked={v.on} disabled={fixed}
-            onChange={e => change({ on: e.target.checked })} />
-          <span className="min-w-0 break-words">{account.name}<span className="block text-sm font-normal text-muted">{PLATFORM[account.platform]}</span></span>
+        <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3">
+          <Checkbox checked={v.on} disabled={fixed} onCheckedChange={on => change({ on: !!on })} />
+          <PlatformMark platform={account.platform} />
+          <span className="min-w-0 font-medium break-words">{account.name}</span>
         </label>
-        {v.status && <Badge status={v.status} />}
-      </div>
-      {v.error && <p className="text-stop">{v.error}</p>}
-      {v.on && (
-        <>
-          {!fixed && (
-            <>
-              <label className="flex min-h-11 items-center gap-3">
-                <input type="checkbox" className="size-5 accent-brand" checked={v.own !== null}
-                  onChange={e => change({ own: e.target.checked ? form.text : null })} />
-                Use different text for this account
-              </label>
-              {v.own !== null && (
-                <textarea className="field" rows={6} aria-label={`Text for ${account.name}`} value={v.own} onChange={e => change({ own: e.target.value })} />
-              )}
-              <div className="space-y-2">
-                <label className="block space-y-1">
-                  <span className="font-medium">Time ({brand.timezone})</span>
-                  <input className="field" type="datetime-local" value={v.at} onChange={e => change({ at: e.target.value })} />
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" className="btn" onClick={() => change({ at: toLocal(new Date(), brand.timezone) })}>Now</button>
-                  {slots.slice(0, 3).map(s => (
-                    <button key={s} type="button" className="btn" onClick={() => change({ at: toLocal(s, brand.timezone) })}>{formatInZone(s, brand.timezone)}</button>
-                  ))}
-                </div>
-                {account.platform === 'linkedin' && (
-                  <p className="text-sm text-muted">LinkedIn does not allow automatic posting. At this time the post waits on Today, and you press Post now.</p>
-                )}
-              </div>
-            </>
-          )}
-          <p className={`text-sm ${length > limit ? 'font-medium text-stop' : 'text-muted'}`}>
+        {v.on && (
+          <p className={cn('text-sm tabular-nums max-sm:hidden', length > limit ? 'font-medium text-stop' : 'text-muted-foreground')}>
             {length.toLocaleString('en')} of {limit.toLocaleString('en')} characters
           </p>
-          <Preview account={account} text={text} form={form} />
-        </>
+        )}
+        {v.status && <StatusBadge status={v.status} />}
+      </div>
+      {v.error && <Note tone="stop">{v.error}</Note>}
+      {v.on && !fixed && (
+        <div className="space-y-3 pl-8 max-md:pl-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input className="w-auto min-w-56 max-md:w-full" type="datetime-local" aria-label={`Time for ${account.name} (${brand.timezone})`}
+              value={v.at} onChange={e => change({ at: e.target.value })} />
+            <Button type="button" variant="outline" size="sm" onClick={() => change({ at: toLocal(new Date(), brand.timezone) })}>Now</Button>
+            {slots.slice(0, 3).map(s => {
+              const local = toLocal(s, brand.timezone)
+              return (
+                <Button key={s} type="button" variant="outline" size="sm" aria-pressed={v.at === local} className="font-normal aria-pressed:border-primary aria-pressed:bg-stamp-soft aria-pressed:text-primary"
+                  onClick={() => change({ at: local })}>{formatInZone(s, brand.timezone)}</Button>
+              )
+            })}
+          </div>
+          {account.platform === 'linkedin' && (
+            <p className="text-sm text-muted-foreground">LinkedIn does not allow automatic posting. At this time the post waits on Today, and you press Post now.</p>
+          )}
+          <Tick checked={v.own !== null} onChange={on => change({ own: on ? form.text : null })}>Use different text for this account</Tick>
+          {v.own !== null && (
+            <Textarea className="min-h-32" aria-label={`Text for ${account.name}`} value={v.own} onChange={e => change({ own: e.target.value })} />
+          )}
+        </div>
       )}
     </section>
   )
 }
 
-function Preview({ account, text, form }: { account: Account; text: string; form: Form }) {
+function Preview({ account, text, form, mark }: { account: Account; text: string; form: Form; mark: React.ReactNode }) {
   const picture = form.media.length > 0 && (
-    <div className="flex snap-x gap-1 overflow-x-auto">
-      {form.media.map(m => <Thumb key={m.id} item={m} className={`max-h-80 snap-start ${form.media.length > 1 ? 'w-4/5' : 'w-full'} shrink-0`} />)}
+    <div tabIndex={form.media.length > 1 ? 0 : undefined} role="group" aria-label="Photos and video" className="flex snap-x gap-1.5 overflow-x-auto">
+      {form.media.map(m => <Thumb key={m.id} item={m} playable className={cn('max-h-96 shrink-0 snap-start', form.media.length > 1 ? 'w-4/5' : 'w-full')} />)}
     </div>
   )
-  const words = text && <p className="break-words whitespace-pre-line">{text}</p>
+  const words = text && <p className="leading-relaxed break-words whitespace-pre-line">{text}</p>
   return (
-    <figure className="space-y-2 rounded-lg border border-line bg-page p-3">
-      <figcaption className="text-sm text-muted">Preview, not exact</figcaption>
-      <p className="font-medium">{account.name}</p>
-      {account.platform === 'instagram' ? <>{picture}{words}</> : <>{words}{picture}</>}
-      {account.platform === 'facebook' && form.link && <p className="break-all text-sm text-brand">{form.link}</p>}
-      {!text && !picture && !form.link && <p className="text-muted">Nothing to show yet</p>}
-    </figure>
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3 border-b pb-3">
+        <div className="min-w-0"><p className="font-semibold break-words">{account.name}</p><p className="text-sm text-muted-foreground">{PLATFORM[account.platform]}</p></div>
+        {mark}
+      </div>
+      <div className="space-y-3 lg:max-h-[calc(100dvh-26rem)] lg:min-h-24 lg:overflow-y-auto">
+        {account.platform === 'instagram' ? <>{picture}{words}</> : <>{words}{picture}</>}
+        {account.platform === 'facebook' && form.link && <p className="text-sm break-all text-primary">{form.link}</p>}
+        {!text && !picture && !form.link && <p className="text-muted-foreground">Nothing to show yet</p>}
+      </div>
+    </div>
   )
 }

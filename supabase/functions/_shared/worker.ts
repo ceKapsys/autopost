@@ -35,6 +35,16 @@ export async function runWorker(db: Backend, pick: Pick, budgetMs = 60_000) {
       done.files_deleted = paths.length
     }
   }
+  if (Date.now() < stopAt) {
+    // What Claude sent: files that were converted since, and files that were never used.
+    const old = await db.rpc<{ ids: string[]; inbox: string[]; media: string[] }>('list_old_uploads')
+    if (old.ids.length) {
+      if (old.inbox.length) await db.deleteFiles(old.inbox, 'inbox')
+      if (old.media.length) await db.deleteFiles(old.media)
+      await db.rpc('uploads_deleted', { p_ids: old.ids })
+      done.uploads_cleared = old.ids.length
+    }
+  }
   return done
 }
 

@@ -1,8 +1,14 @@
+import { cn } from 'cn'
+import { Plus } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Textarea } from '@/components/ui/textarea'
 import { run, supabase } from '../lib/supabase'
 import { useAction } from '../lib/useAction'
 import { useLoad } from '../lib/useLoad'
-import { Empty, ErrorNote, Loaded, Switch } from '../ui'
+import { Confirm, Empty, ErrorNote, Field, Loaded, say, SwitchRow } from '../ui'
 
 type Rule = { id: string; keywords: string[]; reply_text: string; language: string; auto_send: boolean; active: boolean }
 const LANGUAGES = { bn: 'Bangla', banglish: 'Banglish', en: 'English' }
@@ -14,29 +20,35 @@ export function FaqRules({ brandId, sensitive }: { brandId: string; sensitive: b
   const done = async () => { await load.reload(); setEditing(undefined) }
 
   return (
-    <div className="space-y-3 border-t border-line pt-3">
-      <h4 className="font-semibold">FAQ rules</h4>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-base font-semibold">FAQ rules</h4>
+        {editing !== 'new' && <Button variant="outline" size="sm" onClick={() => setEditing('new')}><Plus aria-hidden />Add rule</Button>}
+      </div>
       <Loaded load={load}>
         {rules => (
           <>
+            {editing === 'new' && <RuleForm brandId={brandId} sensitive={sensitive} done={done} cancel={() => setEditing(undefined)} />}
             {!rules.length && editing !== 'new' && <Empty title="No rules yet">A rule suggests a fixed answer when a comment contains one of its keywords.</Empty>}
-            {rules.map(r => editing === r.id
-              ? <RuleForm key={r.id} brandId={brandId} rule={r} sensitive={sensitive} done={done} cancel={() => setEditing(undefined)} />
-              : (
-                <section key={r.id} className={`space-y-1 rounded-lg bg-page p-3 ${r.active ? '' : 'opacity-60'}`} aria-label={r.keywords[0]}>
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="min-w-0 pt-2 font-medium break-words">{r.keywords.join(', ')}</p>
-                    <button className="btn" onClick={() => setEditing(r.id)}>Edit</button>
-                  </div>
-                  <p className="break-words whitespace-pre-line">{r.reply_text}</p>
-                  <p className={`text-sm ${r.active && r.auto_send ? 'font-medium text-wait' : 'text-muted'}`}>
-                    {!r.active ? 'Off' : r.auto_send ? 'Sends without asking you' : 'Waits for your approval'}
-                  </p>
-                </section>
-              ))}
-            {editing === 'new'
-              ? <RuleForm brandId={brandId} sensitive={sensitive} done={done} cancel={() => setEditing(undefined)} />
-              : <button className="btn" onClick={() => setEditing('new')}>Add rule</button>}
+            {rules.length > 0 && (
+              <div className="divide-y rounded-xl border">
+                {rules.map(r => editing === r.id
+                  ? <RuleForm key={r.id} brandId={brandId} rule={r} sensitive={sensitive} done={done} cancel={() => setEditing(undefined)} />
+                  : (
+                    <section key={r.id} aria-label={r.keywords[0]}
+                      className="grid items-start gap-x-6 gap-y-1 p-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]">
+                      <div>
+                        <p className={cn('font-medium break-words', !r.active && 'text-muted-foreground')}>{r.keywords.join(', ')}</p>
+                        <p className={cn('text-sm', r.active && r.auto_send ? 'font-medium text-wait' : 'text-muted-foreground')}>
+                          {!r.active ? 'Off' : r.auto_send ? 'Sends without asking you' : 'Waits for your approval'}
+                        </p>
+                      </div>
+                      <p className={cn('break-words whitespace-pre-line', !r.active && 'text-muted-foreground')}>{r.reply_text}</p>
+                      <Button variant="ghost" size="sm" className="max-md:justify-self-start max-md:-ml-3" onClick={() => setEditing(r.id)}>Edit</Button>
+                    </section>
+                  ))}
+              </div>
+            )}
           </>
         )}
       </Loaded>
@@ -66,37 +78,34 @@ function RuleForm({ brandId, rule, sensitive, done, cancel }: {
       await done()
     })
   }
-  const remove = () => {
-    if (confirm('Delete this rule?')) void act(async () => { await run(table.delete().eq('id', rule!.id).select('id')); await done() })
-  }
+  const remove = () => void act(async () => { await run(table.delete().eq('id', rule!.id).select('id')); await done() })
 
   return (
-    <form className="space-y-3 rounded-lg bg-page p-3" onSubmit={submit}>
-      <label className="block space-y-1">
-        <span className="font-medium">Keywords</span>
-        <textarea className="field" name="keywords" rows={2} defaultValue={rule?.keywords.join(', ')} placeholder="দাম, dam, price" required />
-        <span className="block text-sm text-muted">Separate with commas. Add the Bangla, Banglish and English spellings people use. End an English word with * to match its endings.</span>
-      </label>
-      <label className="block space-y-1">
-        <span className="font-medium">Reply</span>
-        <textarea className="field" name="reply_text" rows={3} defaultValue={rule?.reply_text} maxLength={2000} required />
-      </label>
-      <label className="block space-y-1">
-        <span className="font-medium">Reply language</span>
-        <select className="field" name="language" defaultValue={rule?.language ?? 'bn'}>
-          {Object.entries(LANGUAGES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-        </select>
-      </label>
-      <Switch label="Send without asking me" checked={auto} onChange={setAuto}
+    <form className={cn('space-y-4 bg-muted p-4', !rule && 'rounded-xl')} onSubmit={submit}>
+      <Field label="Keywords" hint="Separate with commas. Add the Bangla, Banglish and English spellings people use. End an English word with * to match its endings.">
+        <Textarea name="keywords" defaultValue={rule?.keywords.join(', ')} placeholder="দাম, dam, price" required />
+      </Field>
+      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_180px]">
+        <Field label="Reply"><Textarea name="reply_text" defaultValue={rule?.reply_text} maxLength={2000} required /></Field>
+        <Field label="Reply language">
+          <NativeSelect name="language" defaultValue={rule?.language ?? 'bn'}>
+            {Object.entries(LANGUAGES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </NativeSelect>
+        </Field>
+      </div>
+      <SwitchRow label="Send without asking me" checked={auto} onChange={setAuto}
         hint={sensitive
           ? 'Sensitive mode is on, so this only happens when every word in the comment is known to be harmless.'
           : 'Never for complaints, spam or comments older than a day.'} />
-      <Switch label="Rule is on" checked={active} onChange={setActive} />
+      <SwitchRow label="Rule is on" checked={active} onChange={setActive} />
       {error && <ErrorNote text={error} />}
       <div className="flex flex-wrap gap-2">
-        <button className="btn btn-primary" disabled={busy}>Save rule</button>
-        <button type="button" className="btn" onClick={cancel}>Cancel</button>
-        {rule && <button type="button" className="btn btn-stop" disabled={busy} onClick={remove}>Delete</button>}
+        <Button disabled={busy}>Save rule</Button>
+        <Button type="button" variant="ghost" onClick={cancel}>Cancel</Button>
+        {rule && (
+          <Confirm title="Delete this rule?" action="Delete rule" stop onConfirm={remove}
+            trigger={<Button type="button" variant="stop" className="ml-auto" disabled={busy}>Delete</Button>} />
+        )}
       </div>
     </form>
   )
@@ -108,34 +117,31 @@ export function ReplyLimits() {
   const load = useLoad(() => run(supabase.from('app_settings')
     .select('auto_reply_hourly_limit, auto_reply_per_person_per_post').single<Limits>()))
   const { busy, error, act } = useAction()
-  const [saved, setSaved] = useState(false)
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    setSaved(false)
     void act(async () => {
       await run(supabase.from('app_settings').update({
         auto_reply_hourly_limit: Number(f.get('hourly')), auto_reply_per_person_per_post: Number(f.get('person')),
       }).eq('id', true).select().single())
-      setSaved(true)
+      say('Limits saved')
     })
   }
   return (
     <Loaded load={load}>
       {l => (
-        <form className="card space-y-3" onSubmit={submit}>
-          <label className="block space-y-1">
-            <span className="font-medium">Most per account in one hour</span>
-            <input className="field" type="number" name="hourly" min={0} max={200} defaultValue={l.auto_reply_hourly_limit} required />
-          </label>
-          <label className="block space-y-1">
-            <span className="font-medium">Most for one person on one post</span>
-            <input className="field" type="number" name="person" min={0} max={10} defaultValue={l.auto_reply_per_person_per_post} required />
-          </label>
-          <p className="text-sm text-muted">Anything over a limit waits for your approval.</p>
-          <div className="flex items-center gap-3">
-            <button className="btn" disabled={busy}>Save limits</button>
-            {saved && <span role="status" className="text-brand">Saved</span>}
+        <form className="sheet space-y-4 p-5 max-md:p-4" onSubmit={submit}>
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field label="Most per account in one hour">
+              <Input type="number" name="hourly" min={0} max={200} defaultValue={l.auto_reply_hourly_limit} required />
+            </Field>
+            <Field label="Most for one person on one post">
+              <Input type="number" name="person" min={0} max={10} defaultValue={l.auto_reply_per_person_per_post} required />
+            </Field>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Button variant="outline" disabled={busy}>Save limits</Button>
+            <p className="text-sm text-muted-foreground">Anything over a limit waits for your approval.</p>
           </div>
           {error && <ErrorNote text={error} />}
         </form>

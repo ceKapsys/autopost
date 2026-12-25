@@ -1,6 +1,9 @@
+import { Pause, Play } from 'lucide-react'
 import { createContext, type ReactNode, useContext, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import { run, supabase } from './lib/supabase'
 import { type Load, message, useLoad } from './lib/useLoad'
+import { Confirm } from './ui'
 
 type Settings = { paused: boolean }
 const Ctx = createContext<Load<Settings> | null>(null)
@@ -16,26 +19,30 @@ export function PauseButton() {
   const [error, setError] = useState<string>()
   const paused = load.data?.paused
 
-  async function toggle() {
-    if (paused && !confirm('Resume publishing and replies? Approved posts that are due will go out.')) return
+  async function set(value: boolean) {
     setBusy(true)
     setError(undefined)
     try {
-      // If the current state could not be loaded, the button still pauses.
-      await run(supabase.from('app_settings').update({ paused: !paused }).eq('id', true).select().single())
+      await run(supabase.from('app_settings').update({ paused: value }).eq('id', true).select().single())
       await load.reload()
     } catch (e) {
-      setError(`${paused ? 'Still paused' : 'Not paused'}: ${message(e)}`)
+      setError(`${value ? 'Not paused' : 'Still paused'}: ${message(e)}`)
     }
     setBusy(false)
   }
 
   return (
     <>
-      <button className={`btn ${paused ? 'btn-primary' : 'btn-stop'}`} disabled={busy} onClick={toggle}>
-        {paused ? 'Resume' : 'Pause everything'}
-      </button>
-      {error && <p role="alert" className="basis-full text-sm text-stop">{error}</p>}
+      {paused ? (
+        <Confirm title="Resume publishing and replies?" action="Yes, resume" onConfirm={() => void set(false)}
+          trigger={<Button disabled={busy}><Play aria-hidden />Resume</Button>}>
+          Approved posts and replies that are due will go out right away.
+        </Confirm>
+      ) : (
+        // If the current state could not be loaded, the button still pauses.
+        <Button variant="stop" disabled={busy} aria-label="Pause everything" onClick={() => void set(true)}><Pause aria-hidden />Pause<span className="-ml-1 max-sm:hidden">everything</span></Button>
+      )}
+      {error && <p role="alert" className="basis-full text-right text-sm text-stop">{error}</p>}
     </>
   )
 }

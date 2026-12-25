@@ -1,10 +1,17 @@
-import { type FormEvent } from 'react'
+import { cn } from 'cn'
+import { Plus } from 'lucide-react'
+import type { FormEvent } from 'react'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import { PlatformMark } from '@/components/PlatformMark'
 import { run, supabase } from '../lib/supabase'
 import { formatDay, timeInZone } from '../lib/time'
 import { type Account, type Platform, PLATFORM } from '../lib/types'
 import { useAction } from '../lib/useAction'
 import { useLoad } from '../lib/useLoad'
-import { Empty, ErrorNote, Loaded } from '../ui'
+import { Confirm, Empty, ErrorNote, Loaded, Note } from '../ui'
 import { ConnectButton } from './Connect'
 
 type Slot = { id: string; weekday: number; local_time: string; active: boolean }
@@ -23,22 +30,22 @@ export function Accounts({ brandId }: { brandId: string }) {
   })
 
   return (
-    <div className="space-y-3 border-t border-line pt-3">
-      <h4 className="font-semibold">Accounts and weekly schedule</h4>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="mr-auto text-base font-semibold">Accounts and weekly schedule</h4>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button variant="outline" size="sm" disabled={busy}><Plus aria-hidden />Add a test account</Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {(Object.keys(PLATFORM) as Platform[]).map(p => <DropdownMenuItem key={p} onSelect={() => void add(p)}>Test {PLATFORM[p]}</DropdownMenuItem>)}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
       {error && <ErrorNote text={error} />}
       <Loaded load={load}>
-        {rows => (
-          <>
-            {rows.length === 0 && <Empty title="No accounts yet">Connect one above. A test account publishes nowhere, so you can try everything safely.</Empty>}
-            {rows.map(a => <AccountRow key={a.id} account={a} reload={load.reload} />)}
-          </>
-        )}
+        {rows => rows.length
+          ? <div className="space-y-6">{rows.map(a => <AccountRow key={a.id} account={a} reload={load.reload} />)}</div>
+          : <Empty title="No accounts yet">Connect one above. A test account publishes nowhere, so you can try everything safely.</Empty>}
       </Loaded>
-      <div className="flex flex-wrap gap-2">
-        {(Object.keys(PLATFORM) as Platform[]).map(p => (
-          <button key={p} className="btn" disabled={busy} onClick={() => void add(p)}>Add test {PLATFORM[p]}</button>
-        ))}
-      </div>
     </div>
   )
 }
@@ -60,49 +67,66 @@ function AccountRow({ account: a, reload }: { account: Row; reload: () => Promis
     if (a.schedule_slots.some(s => s.weekday === weekday && s.local_time.startsWith(local_time))) return
     void change(slots.insert({ account_id: a.id, weekday, local_time }).select('id'))
   }
-  function disconnect() {
-    if (!confirm(`Disconnect ${a.name}? Its scheduled posts will not be published.`)) return
-    void change(supabase.rpc('disconnect_account', { p_account: a.id }))
-  }
+  const disconnect = () => void change(supabase.rpc('disconnect_account', { p_account: a.id }))
 
   return (
-    <section className="space-y-2 rounded-lg bg-page p-3" aria-label={a.name}>
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h5 className="font-medium break-words">{a.name}</h5>
-          <p className="text-sm text-muted">{PLATFORM[a.platform]}{a.is_test && ' · test, publishes nowhere'}</p>
-        </div>
-        <button className="btn" disabled={busy} onClick={disconnect}>Disconnect</button>
+    <section className="space-y-3" aria-label={a.name}>
+      <div className="flex items-center gap-2.5">
+        <PlatformMark platform={a.platform} className="size-5" />
+        <h5 className="min-w-0 truncate font-medium">{a.name}</h5>
+        {a.is_test && <span className="shrink-0 text-sm text-muted-foreground max-sm:hidden">Test, publishes nowhere</span>}
+        <Confirm title={`Disconnect ${a.name}?`} action="Disconnect" stop onConfirm={disconnect}
+          trigger={<Button variant="ghost" size="sm" className="ml-auto text-muted-foreground" disabled={busy}>Disconnect</Button>}>
+          Its scheduled posts will not be published. You can connect it again later.
+        </Confirm>
       </div>
       {(over || ends) && (
-        <div className={`flex flex-wrap items-center gap-3 rounded-lg p-3 ${over ? 'bg-stop-soft text-stop' : 'bg-wait-soft text-wait'}`}>
+        <Note tone={over ? 'stop' : 'wait'} className="flex flex-wrap items-center gap-3">
           <p className="min-w-56 flex-1">{over ? 'The connection has ended. Nothing is sent until you connect again.'
             : `The connection ends on ${formatDay(a.token_expires_at!.slice(0, 10), { day: 'numeric', month: 'long' })}. Connect again before then.`}</p>
           <ConnectButton provider={a.platform === 'linkedin' ? 'linkedin' : 'meta'} label="Connect again" />
-        </div>
+        </Note>
       )}
-      <ul>
-        {[...a.schedule_slots].sort((x, y) => x.weekday - y.weekday || x.local_time.localeCompare(y.local_time)).map(s => {
-          const label = `${DAYS[s.weekday]} ${timeInZone(`2027-01-03T${s.local_time}Z`, 'UTC')}`
+      <ul aria-label="Weekly posting times" className="grid gap-px overflow-hidden rounded-xl border bg-border md:grid-cols-7">
+        {DAYS.map((day, weekday) => {
+          const times = a.schedule_slots.filter(s => s.weekday === weekday).sort((x, y) => x.local_time.localeCompare(y.local_time))
           return (
-            <li key={s.id} className="flex items-center justify-between gap-2">
-              <label className="flex min-h-11 flex-1 items-center gap-3">
-                <input type="checkbox" className="size-5 accent-brand" checked={s.active} disabled={busy}
-                  onChange={e => void change(slots.update({ active: e.target.checked }).eq('id', s.id).select('id'))} />
-                {label}
-              </label>
-              <button className="min-h-11 px-3 text-stop" disabled={busy} aria-label={`Remove ${label}`}
-                onClick={() => void change(slots.delete().eq('id', s.id).select('id'))}>Remove</button>
+            <li key={day} className="flex gap-2 bg-card p-2 md:min-h-24 md:flex-col max-md:items-center max-md:px-3">
+              <span className="text-sm text-muted-foreground max-md:w-10 md:text-center">{day.slice(0, 3)}</span>
+              <div className="flex flex-1 flex-wrap content-start gap-1.5 md:flex-col">
+                {times.map(s => <Time key={s.id} slot={s} day={day} busy={busy} change={change} />)}
+              </div>
             </li>
           )
         })}
       </ul>
-      <form className="flex flex-wrap gap-2" onSubmit={addSlot}>
-        <select className="field min-w-32 flex-1" name="weekday" aria-label="Day">{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>
-        <input className="field min-w-32 flex-1" name="time" type="time" aria-label="Time" defaultValue="20:00" required />
-        <button className="btn" disabled={busy}>Add time</button>
+      <form className="flex items-center gap-2 max-md:grid max-md:grid-cols-2" onSubmit={addSlot}>
+        <NativeSelect wrapperClassName="md:w-40" name="weekday" aria-label="Day">{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</NativeSelect>
+        <Input className="md:w-36" name="time" type="time" aria-label="Time" defaultValue="20:00" required />
+        <Button variant="outline" className="max-md:col-span-2" disabled={busy}><Plus aria-hidden />Add time</Button>
       </form>
       {error && <ErrorNote text={error} />}
     </section>
+  )
+}
+
+/** One posting time. Pressing it opens what can be done with it. */
+function Time({ slot: s, day, busy, change }: {
+  slot: Slot; day: string; busy: boolean; change: (query: PromiseLike<{ data: unknown; error: { message: string } | null }>) => Promise<void>
+}) {
+  const slots = supabase.from('schedule_slots')
+  const time = timeInZone(`2027-01-03T${s.local_time}Z`, 'UTC')
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button disabled={busy} aria-label={`${day} ${time}${s.active ? '' : ', off'}`}
+          className={cn('h-8 cursor-pointer rounded-md px-2 text-sm font-medium whitespace-nowrap tabular-nums transition-colors max-md:h-11 md:w-full',
+            s.active ? 'bg-stamp-soft text-primary hover:bg-stamp-soft/70' : 'bg-muted text-muted-foreground line-through hover:bg-accent')}>{time}</button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <DropdownMenuItem onSelect={() => void change(slots.update({ active: !s.active }).eq('id', s.id).select('id'))}>{s.active ? 'Turn off' : 'Turn on'}</DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" onSelect={() => void change(slots.delete().eq('id', s.id).select('id'))}>Remove</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
