@@ -17,14 +17,14 @@ const api = (path: string, init: RequestInit = {}) => get(url + path, { ...init,
 
 if (site) {
   console.log(`\nSite: ${site}`)
-  const PROTECTION = 'Vercel: Settings > Deployment Protection. Use the production address without random letters.'
+  const PROTECTION = 'Use the main address without random letters. On Vercel, see Settings > Deployment Protection.'
   let page = ''
   await check('The dashboard opens without a hosting login', PROTECTION, async () => {
     const r = await get(site)
     page = await r.text()
     return r.status === 200 && page.includes('id="root"')
   })
-  await check('Every screen address opens the dashboard', 'vercel.json (or the host\'s single-page setting) is not in use.', async () =>
+  await check('Every screen address opens the dashboard', 'wrangler.jsonc or vercel.json is not in use.', async () =>
     (await (await get(`${site}/oauth/consent`)).text()).includes('id="root"'))
   await check('The legal page is public', PROTECTION, async () => {
     const r = await get(`${site}/legal.html`, { redirect: 'follow' }) // Cloudflare drops the ".html"
@@ -34,7 +34,7 @@ if (site) {
     const h = (await get(site)).headers
     return !!h.get('content-security-policy')?.includes("frame-ancestors 'none'") && h.get('x-content-type-options') === 'nosniff'
   })
-  await check('It uses this project, and holds no secret key', 'Set both VITE_ values for Production, then deploy again. If a secret key was used, replace that key in Supabase now.', async () => {
+  await check('It uses this project, and holds no secret key', 'Set both VITE_ values (GitHub variables, or Vercel for Production), then deploy again. If a secret key was used, replace that key in Supabase now.', async () => {
     const scripts = [...page.matchAll(/src="(\/assets\/[^"]+\.js)"/g)].map(m => m[1])
     const code = (await Promise.all(scripts.map(async s => (await get(site + s)).text()))).join('')
     const roles = [...code.matchAll(/eyJ[\w-]+\.(eyJ[\w-]+)\.[\w-]+/g)].map(m => Buffer.from(m[1], 'base64url').toString())

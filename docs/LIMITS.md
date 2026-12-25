@@ -9,9 +9,9 @@ Status: **Confirmed** = stated in official docs. **Conflict** = official pages d
 
 ## Decision
 
-The owner confirmed on 24 December 2026 that this deployment is for **personal use**, so the frontend goes to
-**Vercel Hobby**. If it is ever used to promote a business or paid service, move it to Cloudflare Pages first:
-the build is a plain static site and the Cloudflare headers file is already included.
+On 25 December 2026 the owner said PostPilot will serve **several businesses, all their own**. Vercel Hobby is for
+personal use only, so the dashboard moves to **Cloudflare Workers** (static files, free). The steps are in the
+[runbook](RUNBOOK.md#move-to-cloudflare). Until then it stays on Vercel, chosen on 24 December for personal use.
 
 ## Hosting
 
@@ -32,6 +32,12 @@ the build is a plain static site and the Cloudflare headers file is already incl
 | Hobby content may be used for AI model training unless opted out in settings | Confirmed | [Terms, section 3](https://vercel.com/legal/terms) | Opt out if Vercel is chosen |
 | Cloudflare's self-serve agreement allows companies and other entities; no non-commercial restriction found for free services | Confirmed (no restriction found) | [Terms](https://www.cloudflare.com/terms/) | Usable for business |
 | Cloudflare's plans page describes Free as "for personal or hobby projects that aren't business-critical" | Confirmed; reads as positioning, not a term of use | [Plans](https://www.cloudflare.com/plans/) | Accept that Free has no uptime promise |
+| "For new static sites and CLI deployments, use Workers Static Assets" instead of Pages | Confirmed 25 December 2026 | [Direct upload](https://developers.cloudflare.com/pages/get-started/direct-upload/) | Start on Workers, so there is no second move |
+| Workers: "Requests to static assets are free and unlimited"; 20,000 files, 25 MiB each | Confirmed 25 December 2026 | [Billing](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/), [limits](https://developers.cloudflare.com/workers/platform/limits/) | The dashboard has about 20 files and no server code |
+| `workers.dev` addresses are "intended for personal or hobby projects that aren't business-critical" | Confirmed 25 December 2026; advice, not a ban | [workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) | Fine for a private dashboard: posts are sent by Supabase even if it is down. Your own domain can be added later |
+| Whether a card is needed for the free plan | Not stated | [Create account](https://developers.cloudflare.com/fundamentals/account/create-account/) | Stop if one is demanded |
+| Removing Vercel's Supabase integration "deletes every project still in the Vercel-managed organization" | Confirmed 25 December 2026 | [Transfer](https://supabase.com/docs/guides/platform/project-transfer/vercel-marketplace) | Transfer the database first |
+| A transfer keeps the address, keys, users, files, functions and cron jobs; no downtime on the same plan | Confirmed 25 December 2026; Vault and the OAuth client are not mentioned | [What changes](https://supabase.com/docs/guides/platform/project-transfer/what-changes) | Run the check and test Claude afterwards |
 | Pages Free: 500 builds/month, 20,000 files, 25 MiB per file | Confirmed | [Pages limits](https://developers.cloudflare.com/pages/platform/limits/) | Ample for a static dashboard |
 
 ## Supabase Free
@@ -97,10 +103,14 @@ Permissions used (listed with reasons in `META_SETUP.md`): `pages_show_list`, `p
 
 ## Other platforms
 
-Checked 25 December 2026. None of these is built. PostPilot supports Facebook and Instagram only.
+Checked 25 December 2026. None of these is built. PostPilot supports Facebook Pages and Instagram
+professional accounts only.
 
 | Platform | Fact | Source | Effect |
 |---|---|---|---|
+| Facebook personal profile | Creating a post on a person's feed: "You can't perform this operation on this endpoint" | [User feed](https://developers.facebook.com/docs/graph-api/reference/user/feed) | Not possible. Use a Page in your own name, or share by hand |
+| Instagram, your own account | Needs a professional account, "a business or creator"; Standard Access is enough for an account you manage | [Overview](https://developers.facebook.com/docs/instagram-platform/overview) | Works like a business account, linked to a Page |
+| Threads profile | An app tester can allow posting and replies "at any time", without App Review; 250 posts a day; access lasts 60 days and can be renewed | [Get started](https://developers.facebook.com/docs/threads/get-started), [overview](https://developers.facebook.com/docs/threads/overview) | Possible. From 22 March 2027 only for public profiles of adults |
 | YouTube | Since 2 November 2026, uploads from unverified projects "are no longer restricted to private viewing mode" | [Revision history](https://developers.google.com/youtube/v3/revision_history), [Audits](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits) | Possible without a review |
 | YouTube | 100 uploads a day; 10,000 other units a day, with 1 for reading comments and 50 for each reply | [Quota](https://developers.google.com/youtube/v3/determine_quota_cost) | Far above our use |
 | YouTube | "Personal mode apps do not require OAuth app verification", and only the Google account that made the app can sign in | [Google Cloud help](https://support.google.com/cloud/answer/15549945) | Fits one owner. Not stated: whether it works for every account type |

@@ -1,0 +1,8 @@
+{
+  // The dashboard on Cloudflare: only files, no server code. Setup: docs/RUNBOOK.md, "Move to Cloudflare".
+  "name": "postpilot",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" }
+}

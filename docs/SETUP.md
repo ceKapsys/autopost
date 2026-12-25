@@ -94,8 +94,8 @@ To try comments, add an FAQ rule in Settings, open **Comments > Try it with a te
 ## 7. Put the dashboard online
 
 This gives you an address you can open on your phone. Your dashboard login protects it. Vercel's free **Hobby** plan
-is for personal, non-commercial use. If this ever promotes a business, use Cloudflare instead (see the
-[runbook](RUNBOOK.md)).
+is for personal, non-commercial use. **For a business, use Cloudflare instead**, which is also free: follow
+[Move to Cloudflare](RUNBOOK.md#move-to-cloudflare) and skip the rest of this step.
 
 If you connected Supabase through Vercel's integration, the build finds the address and the publishable key by itself,
 and ignores the passwords and secret keys the integration also adds. Make sure it is the same Supabase project you
