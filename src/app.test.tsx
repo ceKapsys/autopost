@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({
   session: null as null | { user: { id: string } }, owner: true, paused: false, fail: '' as string,
   updates: [] as unknown[], rows: {} as Record<string, unknown[]>, calls: [] as unknown[],
-  usage: null as unknown, auth: null as unknown, connect: {} as unknown, found: [] as unknown, grants: { data: [] as unknown, error: null as unknown },
+  claudeApproves: false, usage: null as unknown, auth: null as unknown, connect: {} as unknown, found: [] as unknown, grants: { data: [] as unknown, error: null as unknown },
 }))
 
 vi.mock('./lib/supabase', async () => {
@@ -43,6 +43,10 @@ vi.mock('./lib/supabase', async () => {
         if (fn === 'list_found_accounts') return { data: state.found, error: null }
         if (fn === 'free_slots') return { data: [], error: null }
         if (fn === 'storage_used') return { data: 0, error: null }
+        if (fn === 'claude_approval') {
+          if (args) { state.calls.push([fn, args]); state.claudeApproves = (args as { p_on: boolean }).p_on }
+          return { data: state.claudeApproves, error: null }
+        }
         if (fn !== 'am_i_owner') state.calls.push([fn, args])
         return { data: fn === 'am_i_owner' ? state.owner : null, error: null }
       },
@@ -174,7 +178,7 @@ const asked = (redirect_uri = 'https://claude.ai/api/mcp/auth_callback') => ({
 it('asks before connecting Claude, and says what it cannot do', async () => {
   state.auth = asked()
   open('/oauth/consent?authorization_id=a1')
-  expect(await screen.findByText('approve, publish or send anything')).toBeTruthy()
+  expect(await screen.findByText('publish or send anything')).toBeTruthy()
   expect(screen.queryByRole('alert')).toBeNull()
   expect(state.calls).toEqual([])
   await userEvent.click(screen.getByRole('button', { name: 'Allow' }))
@@ -195,6 +199,14 @@ it('goes straight back when Claude was allowed before, and needs a sign-in eithe
   state.session = null
   open('/oauth/consent?authorization_id=a1')
   expect(await screen.findByLabelText('Password')).toBeTruthy()
+})
+it('lets the owner turn on approving from a Claude chat, which is off at first', async () => {
+  open('/settings')
+  const box = await screen.findByRole('switch', { name: /approve posts in a Claude chat/ }) as HTMLInputElement
+  expect(box.checked).toBe(false)
+  await userEvent.click(box)
+  await waitFor(() => expect(box.checked).toBe(true))
+  expect(state.calls).toEqual([['claude_approval', { p_on: true }]])
 })
 it('shows the Claude connection and disconnects it', async () => {
   state.grants = { data: [{ client: { id: 'c1', name: 'Claude' }, scopes: ['email'], granted_at: '2026-12-24T10:00:00Z' }], error: null }

@@ -183,7 +183,7 @@ in between go out as soon as it is back, so be ready to press **Pause everything
 
 | Limit | What to do |
 |---|---|
-| Photos and videos | Use shorter or smaller videos, and add them closer to their date. Files are removed 7 days after publishing |
+| Photos and videos | Use shorter or smaller videos, and add them closer to their date. A file stays until its post is out, and is removed a day later |
 | Database | Tell me. It should take years to fill at the expected use, so something is probably wrong |
 | Function calls | Look at **Edge Functions** in Supabase to see which one is called so often |
 | Data transfer | Use fewer or smaller videos until the next billing month |

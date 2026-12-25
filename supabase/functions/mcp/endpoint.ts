@@ -1,5 +1,6 @@
 import { createMcpHandler, originValidationResponse } from '@modelcontextprotocol/server'
 import { BadToken, type Rpc, ToolError } from '../_shared/rpc.ts'
+import type { Desk } from './desk.ts'
 import { buildServer } from './tools.ts'
 
 const METADATA = '/oauth-protected-resource'
@@ -8,10 +9,14 @@ const METADATA = '/oauth-protected-resource'
  * The address Claude connects to. It holds no key of its own: each request must carry the owner's token
  * for Claude, which is passed on to the database, and the database decides.
  */
-export function mcpEndpoint(rpcFor: (token: string) => Rpc, siteUrl: (req: Request) => string) {
-  const handler = createMcpHandler(ctx => buildServer(rpcFor(ctx.authInfo!.token)), {
-    maxRequestBodySize: 1024 * 1024, onerror: e => console.error('MCP:', e.message),
-  })
+export function mcpEndpoint(
+  rpcFor: (token: string) => Rpc, siteUrl: (req: Request) => string, deskFor: (token: string, rpc: Rpc, site: string) => Desk,
+) {
+  const handler = createMcpHandler(ctx => {
+    const { token, extra } = ctx.authInfo!
+    const rpc = rpcFor(token)
+    return buildServer(rpc, deskFor(token, rpc, extra!.site as string))
+  }, { maxRequestBodySize: 1024 * 1024, onerror: e => console.error('MCP:', e.message) })
 
   return async (req: Request): Promise<Response> => {
     // Claude's servers send no Origin. A web page on another site has no business here.
@@ -42,6 +47,6 @@ export function mcpEndpoint(rpcFor: (token: string) => Rpc, siteUrl: (req: Reque
       console.error('Token check failed:', (e as Error).message)
       return new Response('Try again later', { status: 503 })
     }
-    return handler.fetch(req, { authInfo: { token, clientId: 'claude', scopes: [] } })
+    return handler.fetch(req, { authInfo: { token, clientId: 'claude', scopes: [], extra: { site } } })
   }
 }

@@ -331,19 +331,66 @@ describe('schedule slots', () => {
 })
 
 describe('media clean-up', () => {
-  const expiry = async () => (await db.q(`select delete_after - (now() at time zone 'UTC')::date d from media where id = $1`, [photo]))[0].d
-  const expire = () => db.q(`update media set delete_after = (now() at time zone 'UTC')::date where id = $1`, [photo])
+  /** In how many days the file goes. Null means never. */
+  const expiry = async () => (await db.q(`select extract(epoch from delete_after - now()) / 86400 d from media where id = $1`, [photo]))[0].d
+    ?.toString().replace(/\.0+$/, '') ?? null
+  const expire = () => db.q('update media set delete_after = now() where id = $1', [photo])
 
-  it('deletes files 7 days after every version is published, and not before', async () => {
-    expect(await expiry()).toBe(7)
+  it('deletes files a day after every version is published, and not before', async () => {
+    expect(await expiry()).toBe('7')
     await due('Hi', fb, [photo])
     expect(await expiry()).toBeNull()
     await work()
-    expect(await expiry()).toBe(7)
+    expect(await expiry()).toBe('1')
     expect(await work()).toEqual({})
     await expire()
+    expect((await db.q('select private.has_work() w'))[0].w).toBe(true)
     expect(await work()).toEqual({ files_deleted: 1 })
     expect(deleted).toHaveLength(1)
+    expect(await work()).toEqual({})
+    expect((await db.q('select private.has_work() w'))[0].w).toBe(false)
+  })
+
+  it('keeps files for as long as a post is not published, whatever happens to it', async () => {
+    const id = await due('Hi', fb, [photo])
+    const set = async (status: string) => {
+      await db.q('alter table post_targets disable trigger guard')
+      await db.q(`update post_targets set status = $2, approved_by = $3, approved_at = now() where id = $1`, [id, status, OWNER])
+      await db.q('alter table post_targets enable trigger guard')
+    }
+    for (const status of ['draft', 'pending_approval', 'approved', 'publishing', 'failed', 'needs_check']) {
+      await set(status)
+      expect(await expiry(), status).toBeNull()
+    }
+    await set('cancelled')
+    expect(await expiry()).toBe('7')
+  })
+
+  it('keeps files while one version is out and another still waits', async () => {
+    const post = await save({ base_text: 'x', media_ids: [photo], action: 'submit', targets: [fb, ig].map(account_id =>
+      ({ account_id, final_text: 'x', scheduled_at: new Date(Date.now() + 3e6).toISOString() })) })
+    await db.q('alter table post_targets disable trigger guard')
+    await db.q(`update post_targets set status = 'published', approved_by = $3, approved_at = now(), published_at = now() - interval '30 days' where post_id = $1 and account_id = $2`, [post, fb, OWNER])
+    expect(await expiry()).toBeNull()
+    await db.q(`update post_targets set status = 'published', approved_by = $2, approved_at = now(), published_at = now() where post_id = $1`, [post, OWNER])
+    await db.q('alter table post_targets enable trigger guard')
+    expect(await expiry()).toBe('1')
+  })
+
+  it('clears what Claude sent, once it is converted or too old', async () => {
+    const post = await save({ base_text: 'x', targets: [{ account_id: fb, final_text: 'x', scheduled_at: null }] })
+    const add = async (used: boolean, hours: number) => (await db.q(`insert into private.uploads (post_id, inbox_path, used_at, created_at)
+      values ($1, gen_random_uuid(), case when $2 then now() end, now() - make_interval(hours => $3)) returning *`, [post, used, hours]))[0]
+    const used = await add(true, 0), old = await add(false, 4), open = await add(false, 2)
+    await db.q(`insert into storage.objects (bucket_id, name) values ('media', $1), ('media', $2)`, [`${old.media_path}.jpg`, `${used.media_path}.jpg`])
+    const gone: string[] = []
+    backend.deleteFiles = async (p, bucket = 'media') => { gone.push(...p.map(x => `${bucket}/${x}`)) }
+    expect(await work()).toEqual({ uploads_cleared: 2 })
+    expect(gone.sort()).toEqual([`inbox/${used.inbox_path}`, `inbox/${old.inbox_path}`, `media/${old.media_path}.jpg`].sort())
+    const left = await db.q('select id, inbox_path from private.uploads where post_id = $1', [post])
+    expect(left).toHaveLength(2)
+    expect(left).toContainEqual({ id: used.id, inbox_path: null })
+    expect(left).toContainEqual({ id: open.id, inbox_path: open.inbox_path })
     expect(await work()).toEqual({})
   })
 
@@ -369,7 +416,7 @@ describe('worker access', () => {
   it('keeps every worker step away from the browser and Claude', async () => {
     const fns = ['claim_publish()', 'claim_check()', 'begin_submit(gen_random_uuid(), gen_random_uuid())',
       `finish_publish(gen_random_uuid(), gen_random_uuid(), 'published')`, `mock_publish(gen_random_uuid(), 'x')`,
-      'claim_expired_media()', `check_worker_secret('x')`]
+      'claim_expired_media()', 'list_old_uploads()', `uploads_deleted('{}')`, `check_worker_secret('x')`]
     for (const who of ['human', 'claude', 'anon'] as const) {
       for (const f of fns) await expect(as(db, who, `select ${f}`), `${who} ${f}`).rejects.toThrow(/permission denied/)
     }

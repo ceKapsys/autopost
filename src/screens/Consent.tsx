@@ -41,13 +41,15 @@ export function Consent() {
                 <p className="font-medium">It can</p>
                 <ul className="list-disc pl-5">
                   <li>read your brands, voice notes, calendar, results and comments</li>
-                  <li>save post drafts and suggested replies, and flag comments</li>
+                  <li>save post drafts and suggested replies, add photos and videos, and flag comments</li>
+                  <li>hold a post, so that it waits for you again</li>
                 </ul>
               </div>
               <div>
                 <p className="font-medium">It cannot</p>
                 <ul className="list-disc pl-5">
-                  <li>approve, publish or send anything</li>
+                  <li>publish or send anything</li>
+                  <li>approve anything alone: you can allow approving posts in a chat under Settings, and then confirm each one in a form</li>
                   <li>change settings, FAQ rules or the pause switch</li>
                 </ul>
               </div>

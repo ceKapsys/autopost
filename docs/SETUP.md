@@ -30,7 +30,7 @@ npx supabase db push --remote
 
 `login` opens your browser. `link` lets you pick the project; if a database password is requested, type it there.
 `--remote` is needed: without it, the last command looks for a database on your own computer. It names the project and
-lists ten files before it changes anything.
+lists eleven files before it changes anything.
 
 ## 3. Allow your email address
 
