@@ -12,7 +12,7 @@ these screens myself. If one differs, stop there and say what you see.
 | Text, photos (up to 20) or one video | Yes |
 | Posting by itself at a set time | **No.** LinkedIn's rules forbid using its API "to automate posting". The post waits on **Today**, and you press **Post now** |
 | Reading or answering comments | No. LinkedIn does not give this access to new apps |
-| A company Page | No. That needs an application by a registered company, and LinkedIn decides |
+| A company Page | No. That needs an application by a registered company, with a second LinkedIn app, and LinkedIn decides. Until then, schedule for free [on the Page itself](https://www.linkedin.com/help/linkedin/answer/a1419179) |
 | Staying connected | 60 days. The dashboard reminds you a week before |
 
 ## 1. Create the app
