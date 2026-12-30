@@ -11,8 +11,8 @@ import { Empty, ErrorNote, Loaded, Note, Page } from '../ui'
 
 type Found = { id: string; platform: Platform; name: string; brand_id: string | null }
 
-/** Sends the owner to Facebook or LinkedIn to allow access. They come back to the screen below. */
-export function ConnectButton({ provider, label, main }: { provider: 'meta' | 'linkedin'; label: string; main?: boolean }) {
+/** Sends the owner to Facebook, LinkedIn or Google to allow access. They come back to the screen below. */
+export function ConnectButton({ provider, label, main }: { provider: 'meta' | 'linkedin' | 'youtube'; label: string; main?: boolean }) {
   const { busy, error, act } = useAction()
   return (
     <>
@@ -32,7 +32,7 @@ const ALLOWED: Record<string, string> = {
   w_member_social: 'post to your LinkedIn profile',
 }
 
-/** Facebook and LinkedIn send the owner back here. */
+/** Facebook, LinkedIn and Google send the owner back here. */
 export function Connect() {
   const [params] = useSearchParams()
   const navigate = useNavigate()

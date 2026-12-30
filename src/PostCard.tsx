@@ -1,3 +1,4 @@
+import { youtubeParts } from '../supabase/functions/_shared/youtube.ts'
 import { cn } from 'cn'
 import { Sparkles } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -5,7 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { PlatformMark } from '@/components/PlatformMark'
 import { Postmark } from '@/components/Postmark'
 import { isVideo, type Media, useMediaUrl } from './lib/media'
-import { media, STATUS, type Status, type Target } from './lib/types'
+import { media, type Platform, STATUS, type Status, type Target } from './lib/types'
 import { Note } from './ui'
 
 export const StatusBadge = ({ status }: { status: Status }) =>
@@ -19,6 +20,17 @@ export function Thumb({ item, className = 'size-20', playable }: { item: Media; 
   return isVideo(item)
     ? <video className={box} src={url} onError={renew} preload="metadata" muted controls={playable} aria-label={item.alt_text || 'Video'} />
     : <img className={box} src={url} onError={renew} alt={item.alt_text} loading="lazy" />
+}
+
+/** The text as the platform shows it. Only YouTube has a title of its own. */
+export function Words({ platform, text }: { platform: Platform; text: string }) {
+  const { title, description } = platform === 'youtube' ? youtubeParts(text) : { title: '', description: text }
+  return (
+    <>
+      {title && <p className="max-w-[68ch] text-base font-semibold break-words">{title}</p>}
+      {description && <p className="max-w-[68ch] leading-relaxed break-words whitespace-pre-line">{description}</p>}
+    </>
+  )
 }
 
 export const isLate = (t: Target) =>
@@ -40,7 +52,7 @@ export function PostCard({ target: t, select, stamped, children }: { target: Tar
       </header>
       <div className="min-w-0 space-y-3 max-md:col-span-2">
         {t.posts.title && <p className="text-sm break-words text-muted-foreground">Title, not published: {t.posts.title}</p>}
-        {t.final_text && <p className="max-w-[68ch] leading-relaxed break-words whitespace-pre-line">{t.final_text}</p>}
+        <Words platform={t.accounts.platform} text={t.final_text} />
         {t.posts.link_url && t.accounts.platform === 'facebook' && <p className="text-sm break-all text-primary">{t.posts.link_url}</p>}
         {items.length > 0 && <div className="flex flex-wrap gap-2">{items.map(m => <Thumb key={m.id} item={m} className={items.length === 1 ? 'h-44 w-auto max-w-full' : 'size-28 max-md:size-20'} />)}</div>}
         {isLate(t) && <Note>Late: not sent yet. Check for a pause or an account that needs reconnecting.</Note>}

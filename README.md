@@ -1,11 +1,12 @@
 # PostPilot
 
 A private, zero-cost scheduler and comment manager for the owner's own Facebook Pages, Instagram professional
-accounts and LinkedIn profile. Claude drafts through a connector; a person approves everything in the dashboard.
+accounts, LinkedIn profile and YouTube channels. Claude drafts through a connector; a person approves everything in the dashboard.
 
 - [Setup](docs/SETUP.md)
 - [Connect Facebook and Instagram](docs/META_SETUP.md)
 - [Connect LinkedIn](docs/LINKEDIN_SETUP.md)
+- [Connect YouTube](docs/YOUTUBE_SETUP.md)
 - [Connect Claude and set up the four tasks](docs/DUET_SETUP.md)
 - [Ads, through Meta's own connector](docs/ADS_SETUP.md)
 - [Runbook: weekly routine, emergencies, restoring](docs/RUNBOOK.md)
@@ -15,8 +16,8 @@ accounts and LinkedIn profile. Claude drafts through a connector; a person appro
 |---|---|
 | 1. Foundation: database, security rules, login, dashboard shell | Built |
 | 2. Scheduling with a mock platform | Built |
-| 3. Facebook, Instagram and LinkedIn | Built, tested against stand-ins for both platforms; not yet with real accounts |
-| 4. Comments | Built for Facebook and Instagram. LinkedIn does not allow it |
+| 3. Facebook, Instagram, LinkedIn and YouTube | Built, tested against stand-ins for the platforms |
+| 4. Comments | Built for Facebook and Instagram. LinkedIn does not allow it, and it is not built for YouTube |
 | 5. MCP server for Claude | Built, tested with the official MCP client; not yet with Claude itself |
 | 6. Deployment | Built and tested locally; the steps are in [Setup](docs/SETUP.md) |
 
@@ -51,6 +52,9 @@ that it is about to publish, publishes, then records the result. If the answer n
 LinkedIn forbids automatic posting, so the timer never sends there. An approved LinkedIn post waits until the owner
 presses **Post now**, which counts for one hour. A trigger lets only a dashboard sign-in set that.
 
+A YouTube video goes up as private, and publishing only makes that same video public. Doing that twice changes nothing, so
+a lost answer there is tried again.
+
 Test accounts publish nowhere. These words in a post's text make a test account misbehave: `[mock:temporary]`,
 `[mock:permanent]`, `[mock:lost]` (published, but no answer) and `[mock:silent]` (not published, no answer).
 
@@ -83,7 +87,7 @@ Pausing stops all posts and replies. Collecting comments continues, because it o
 
 ## How accounts are connected
 
-`supabase/functions/connect` sends the owner to Facebook or LinkedIn to sign in, and exchanges the answer for keys. They
+`supabase/functions/connect` sends the owner to Facebook, LinkedIn or Google to sign in, and exchanges the answer for keys. They
 go straight into Supabase Vault, encrypted, and only the workers can read them. The browser, Claude, the logs and the
 backups never see one. The adapters are in `supabase/functions/_shared`: `facebook.ts`, `instagram.ts`, `linkedin.ts`.
 `supabase/tests/fake.ts` stands in for both platforms in the tests, and answers as their documentation describes.
@@ -192,7 +196,7 @@ version cannot be approved until it does. `list_media` shows a brand's library a
 |---|---|
 | Photos | JPEG, PNG or WebP, 15 MB and 16.8 megapixels. Stored as JPEG, 1,440 pixels wide at most |
 | Videos | MP4 or MOV with H.264 or HEVC, 50 MB, 3 seconds to 15 minutes. LinkedIn takes MP4 only |
-| Files on a version | Instagram: 10, photos and videos mixed. Facebook: photos or 1 video. LinkedIn: 20 photos or 1 video. Claude attaches 10 at most |
+| Files on a version | Instagram: 10, photos and videos mixed. Facebook: photos or 1 video. LinkedIn: 20 photos or 1 video. YouTube: 1 video. Claude attaches 10 at most |
 | Instagram photo shape | 4:5 to 1.91:1. `crop_for_instagram` makes a cropped copy |
 | New files | 60 an hour for each brand, and none once 80% of the free storage is used |
 | Not confirmed / never used | Deleted after 24 hours / 7 days |

@@ -2,15 +2,29 @@ import { clean, type Fetch, send } from '../_shared/http.ts'
 import { GRAPH, GRAPH_VERSION, graph, graphError } from '../_shared/meta.ts'
 import { PlatformError, type PlatformName } from '../_shared/platform.ts'
 import { BadToken, type Rpc, ToolError } from '../_shared/rpc.ts'
+import { googleToken, youtubeError } from '../_shared/youtube.ts'
 
 /** What this app may do on the owner's Pages and Instagram accounts. docs/META_SETUP.md explains each one. */
 export const META_SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'pages_read_user_content',
   'pages_manage_engagement', 'instagram_basic', 'instagram_content_publish', 'instagram_manage_comments', 'business_management']
 const LINKEDIN_SCOPES = ['openid', 'profile', 'w_member_social']
+/** The narrower youtube.upload could not make an approved video public. */
+const YOUTUBE_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl'
+
+type Provider = 'meta' | 'linkedin' | 'youtube'
+const KEYS = {
+  meta: ['META_APP_ID', 'META_APP_SECRET'], linkedin: ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'],
+  youtube: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
+} as const
+const SIGN_IN = {
+  meta: `https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth`, linkedin: 'https://www.linkedin.com/oauth/v2/authorization',
+  youtube: 'https://accounts.google.com/o/oauth2/v2/auth',
+}
 
 export interface Secrets {
   META_APP_ID?: string; META_APP_SECRET?: string; META_CONFIG_ID?: string
   LINKEDIN_CLIENT_ID?: string; LINKEDIN_CLIENT_SECRET?: string
+  GOOGLE_CLIENT_ID?: string; GOOGLE_CLIENT_SECRET?: string
 }
 interface Found { platform: PlatformName; platform_id: string; name: string; token: string; expires_at: string | null }
 interface Deps {
@@ -50,25 +64,23 @@ export function connectEndpoint({ asUser, asServer, secrets, fetcher = fetch }: 
     }
   }
 
-  function need(...names: (keyof Secrets)[]) {
-    const missing = names.filter(n => !secrets[n])
+  function keys(provider: Provider) {
+    const missing = KEYS[provider].filter(n => !secrets[n])
     if (missing.length) {
       throw new ToolError(`Not set up yet: add ${missing.join(' and ')} in Supabase under Edge Functions > Secrets. ` +
-        `See docs/${names[0].startsWith('META') ? 'META' : 'LINKEDIN'}_SETUP.md.`)
+        `See docs/${provider.toUpperCase()}_SETUP.md.`)
     }
-    return names.map(n => secrets[n]!)
-  }
-  function keys(provider: 'meta' | 'linkedin') {
-    return provider === 'linkedin' ? need('LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET') : need('META_APP_ID', 'META_APP_SECRET')
+    return KEYS[provider].map(n => secrets[n]!)
   }
 
   async function start(user: Rpc, provider: string, redirect: string) {
-    if (provider !== 'meta' && provider !== 'linkedin') throw new ToolError('Unknown platform')
+    if (provider !== 'meta' && provider !== 'linkedin' && provider !== 'youtube') throw new ToolError('Unknown platform')
     const [client_id] = keys(provider)
     const state = await user('start_connect', { p_provider: provider, p_redirect: redirect }) as string
-    const url = new URL(provider === 'meta'
-      ? `https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth` : 'https://www.linkedin.com/oauth/v2/authorization')
+    const url = new URL(SIGN_IN[provider])
     const scope: Record<string, string> = provider === 'linkedin' ? { scope: LINKEDIN_SCOPES.join(' ') }
+      // Google gives a token that lasts only when asked this way, and each channel is chosen in a sign-in of its own.
+      : provider === 'youtube' ? { scope: YOUTUBE_SCOPE, access_type: 'offline', prompt: 'consent select_account' }
       : secrets.META_CONFIG_ID ? { config_id: secrets.META_CONFIG_ID } : { scope: META_SCOPES.join(',') }
     url.search = new URLSearchParams({ response_type: 'code', client_id, redirect_uri: redirect, state, ...scope }).toString()
     return url.href
@@ -76,8 +88,8 @@ export function connectEndpoint({ asUser, asServer, secrets, fetcher = fetch }: 
 
   async function finish(user: Rpc, state: string, code: string) {
     // Fails unless this same person started it, moments ago, and has not used it yet.
-    const s = await user('finish_connect', { p_state: state }) as { provider: 'meta' | 'linkedin'; redirect: string; user: string }
-    const { found, missing } = await (s.provider === 'meta' ? metaAccounts : linkedinAccount)(code, s.redirect)
+    const s = await user('finish_connect', { p_state: state }) as { provider: Provider; redirect: string; user: string }
+    const { found, missing } = await { meta: metaAccounts, linkedin: linkedinAccount, youtube: youtubeChannel }[s.provider](code, s.redirect)
     await asServer('store_found_accounts', { p_user: s.user, p_found: found })
     return { found: found.length, missing }
   }
@@ -138,5 +150,30 @@ export function connectEndpoint({ asUser, asServer, secrets, fetcher = fetch }: 
       }],
       missing: given.includes('w_member_social') ? [] : ['w_member_social'],
     }
+  }
+
+  async function youtubeChannel(code: string, redirect_uri: string): Promise<{ found: Found[]; missing: string[] }> {
+    const [id, secret] = keys('youtube')
+    const { body: t } = await googleToken(fetcher, { id, secret }, { grant_type: 'authorization_code', code, redirect_uri })
+    if (!t?.access_token) {
+      throw new ToolError(`Google refused the sign-in. ${clean(t?.error_description ?? t?.error, [code, secret])}`.trim())
+    }
+    if (!String(t.scope ?? '').split(' ').includes(YOUTUBE_SCOPE)) {
+      throw new ToolError('Google did not allow access to your YouTube videos. Press Connect YouTube again and tick the box about YouTube.')
+    }
+    if (!t.refresh_token) throw new ToolError('Google gave access for one hour only. Press Connect YouTube again.')
+    const res = await send(fetcher, 'YouTube', 'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true', {
+      headers: { authorization: `Bearer ${t.access_token}` },
+    }, 20_000)
+    const answer = await res.json().catch(() => null)
+    if (!res.ok) throw youtubeError(res.status, answer?.error, [t.access_token, t.refresh_token])
+    // deno-lint-ignore no-explicit-any
+    const found: Found[] = (answer?.items ?? []).map((c: any) => ({
+      platform: 'youtube', platform_id: c.id, name: c.snippet?.title || 'YouTube channel', token: t.refresh_token,
+      // Only an app that is still in "Testing" gets an end date: 7 days.
+      expires_at: t.refresh_token_expires_in ? new Date(Date.now() + Number(t.refresh_token_expires_in) * 1000).toISOString() : null,
+    }))
+    if (!found.length) throw new ToolError('There is no YouTube channel here. Make one on YouTube, or choose another account, and connect again.')
+    return { found, missing: [] }
   }
 }

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { BadToken, databaseError, type Rpc, ToolError } from '../functions/_shared/rpc'
+import { formText } from '../functions/mcp/approval'
 import { loadCodecs } from '../functions/mcp/codecs'
 import { makeDesk } from '../functions/mcp/desk'
 import { mcpEndpoint } from '../functions/mcp/endpoint'
@@ -789,6 +790,13 @@ describe('approving and holding from a chat', () => {
     expect(r).toMatchObject({ error: true, text: expect.stringMatching(/Nothing was approved/) })
     expect(await db.q('select 1 from private.approval_questions')).toEqual([])
     expect(await states()).toEqual(['pending_approval', 'pending_approval'])
+  })
+
+  it('names the title that YouTube would show', () => {
+    const version = (platform: string) => ({ account: 'A', platform, text: 'ঈদ অফার\n\nFree delivery', local_time: 'Thu', timezone: 'Asia/Dhaka', now: false, by_hand: false, media: [] })
+    const form = (platform: string) => formText({ question_id: 'q', title: '', link_url: null, versions: [version(platform)] })
+    expect(form('youtube')).toMatch(/YouTube: A\nGoes out: .*\nTitle on YouTube: ঈদ অফার\n\nঈদ অফার\n\nFree delivery/)
+    expect(form('linkedin')).not.toMatch(/Title/)
   })
 
   it('refuses a post that is not ready, was changed, or does not fit in the form', async () => {

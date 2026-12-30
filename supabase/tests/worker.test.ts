@@ -3,6 +3,7 @@ import type { Backend } from '../functions/_shared/backend'
 import { mockPlatform } from '../functions/_shared/mock'
 import type { Job, Platform } from '../functions/_shared/platform'
 import { runWorker } from '../functions/_shared/worker'
+import { youtubeParts } from '../functions/_shared/youtube'
 import { as, type Db, openDb, OWNER } from './db'
 
 let db: Db, backend: Backend, deleted: string[]
@@ -261,7 +262,7 @@ describe('last-minute checks', () => {
     await db.q(`alter table post_targets enable trigger user`)
     expect(await work()).toEqual({})
     await db.q(`update post_targets set published_at = now() - interval '25 hours' where id =
-      (select id from post_targets where status = 'published' limit 1)`)
+      (select id from post_targets where status = 'published' and account_id = $1 limit 1)`, [ig])
     expect(await work()).toEqual({ publishing: 1 })
     expect((await get(id)).status).toBe('publishing')
   })
@@ -363,6 +364,27 @@ describe('saving from the composer', () => {
     expect(await says(li.id, [photo, clip])).toBe('LinkedIn takes one video or several photos, not both.')
     expect(await says(li.id, [mov])).toBe('Video 1 is a MOV file. LinkedIn takes only MP4.')
     expect(await says(li.id, many)).toBeNull()
+    const [yt] = await as(db, 'human', `select add_test_account($1, 'youtube') id`, [brand])
+    expect((await db.q('select name from accounts where id = $1', [yt.id]))[0].name).toBe('Test YouTube')
+    expect(await says(yt.id, [])).toBe('YouTube needs a video.')
+    for (const files of [[photo], [clip, mov], [clip, photo]]) expect(await says(yt.id, files)).toBe('YouTube takes one video and no photos.')
+    for (const file of [clip, mov, huge]) expect(await says(yt.id, [file])).toBeNull()
+  })
+
+  it.each([
+    [' \n', /^Add text\. Its first line/], [`${'ক'.repeat(100)}\n${'a'.repeat(5000)}`, null], [`\n  ${'a'.repeat(100)}  \r\n\r\n${'a'.repeat(5000)} \n`, null],
+    ['a'.repeat(101), /can have 100 characters at most\. This one has 101\.$/], [`Title\n${'a'.repeat(5001)}`, /^YouTube descriptions can have 5,000 characters at most\.$/],
+    ['Now <50%', /signs < and >/],
+  ])('checks the title and description for YouTube: %#', async (final_text, problem) => {
+    const [yt] = await as(db, 'human', `select add_test_account($1, 'youtube') id`, [brand])
+    const clip = (await as(db, 'human', `insert into media (brand_id, storage_path, mime_type, size_bytes) values ($1, gen_random_uuid() || '/' || gen_random_uuid() || '.mp4', 'video/mp4', 9) returning id`, [brand]))[0].id
+    const id = await save({ files: [clip], targets: [{ account_id: yt.id, final_text, scheduled_at: at() }] })
+    const [{ p }] = await as(db, 'human', 'select problem(t) p from post_targets t where post_id = $1', [id])
+    if (problem) expect(p).toMatch(problem)
+    else expect(p).toBeNull()
+    // The server that sends it must read the same title and description, or the check above would mean little.
+    const { title, description } = youtubeParts(final_text)
+    expect(!title || title.length > 100 || description.length > 5000 || /[<>]/.test(final_text)).toBe(!!problem)
   })
 
   it('checks once more before publishing, and says why it did not', async () => {

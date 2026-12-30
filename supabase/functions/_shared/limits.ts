@@ -1,5 +1,5 @@
 /**
- * Every limit on what a post can hold, with its source. Checked on 25 December 2026; docs/LIMITS.md has the notes.
+ * Every limit on what a post can hold, with its source. Checked on 25 December 2026, YouTube on 30 December; docs/LIMITS.md has the notes.
  *
  * The database has the last word and keeps the same numbers in private.limits(). To change one, change it here and
  * in a new migration. A test fails when the two differ.
@@ -26,6 +26,10 @@ export const MEDIA_LIMITS = {
   linkedin_text: 3000,
   /** https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media */
   instagram_hashtags: 30,
+  /** "maximum length of 100 characters", and 5,000 for the description. https://developers.google.com/youtube/v3/docs/videos */
+  youtube_title: 100,
+  /** Same page. */
+  youtube_text: 5000,
 
   /** The page now says 20, others still say 10. The lower one always works. https://developers.facebook.com/docs/instagram-platform/content-publishing */
   instagram_items: 10,

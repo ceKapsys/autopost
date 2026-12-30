@@ -1,4 +1,4 @@
-export type PlatformName = 'facebook' | 'instagram' | 'linkedin'
+export type PlatformName = 'facebook' | 'instagram' | 'linkedin' | 'youtube'
 
 /** One post for one account, as the database hands it to a worker. */
 export interface Job {

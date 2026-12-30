@@ -1,12 +1,14 @@
-// Stands in for the servers of Meta and LinkedIn. It answers as their documentation describes (docs/LIMITS.md),
+// Stands in for the servers of Meta, LinkedIn and Google. It answers as their documentation describes (docs/LIMITS.md),
 // refuses what they would refuse, and remembers everything it was asked.
 import { createHmac } from 'node:crypto'
 
 export const APP = { id: 'app-1', secret: 'APP-SECRET-abcdefghijklmnopqrstuvwxyz' }
 export const LINKEDIN_APP = { id: 'li-1', secret: 'LI-SECRET-abcdefghijklmnopqrstuvwxyz' }
+export const GOOGLE_APP = { id: 'g-1', secret: 'GOCSPX-SECRET-abcdefghijklmnopqrstuvwxyz' }
 export const TOKENS = {
   page: 'EAAB-PAGE-TOKEN-0123456789', userShort: 'EAAB-USER-SHORT-0123456789', userLong: 'EAAB-USER-LONG-0123456789',
   linkedin: 'AQX-LINKEDIN-TOKEN-0123456789',
+  google: '1//GOOGLE-REFRESH-TOKEN-0123456789', googleHour: 'ya29.GOOGLE-HOUR-TOKEN-0123456789',
 }
 export const PAGE = '1001', IG = '17840001'
 
@@ -15,6 +17,9 @@ type Answer = Response | Error | undefined
 
 export const metaError = (code: number, extra: Record<string, unknown> = {}, status = 400) =>
   Response.json({ error: { message: `Error ${code}`, code, type: 'OAuthException', ...extra } }, { status })
+
+export const googleError = (code: number, reason: string, message = `Error ${reason}`) =>
+  Response.json({ error: { code, message, errors: [{ reason, domain: 'youtube', message }] } }, { status: code })
 
 export function fakePlatforms() {
   const calls: Call[] = []
@@ -25,6 +30,9 @@ export function fakePlatforms() {
     containers: new Map<string, { status: string; params: Record<string, string> }>(),
     comments: [] as any[], igComments: [] as any[], replies: [] as any[],
     linkedin: [] as any[], uploads: [] as number[],
+    videos: new Map<string, { snippet: any; status: any; bytes: number }>(),
+    /** Changes what Google answers to a sign-in, and which channels it has. */
+    google: {} as Record<string, unknown>, channels: [{ id: 'UC1', snippet: { title: 'আমার চ্যানেল' } }] as any[],
     granted: null as string[] | null,
     pages: [{ id: PAGE, name: 'আমার পেজ', access_token: TOKENS.page, tasks: ['CREATE_CONTENT', 'MODERATE'], instagram_business_account: { id: IG, username: 'my.shop' } }] as any[],
     /** Runs before each answer. Return something to answer differently. */
@@ -56,6 +64,7 @@ export function fakePlatforms() {
     if (c.url.hostname === 'files.example.test') return new Response(new Uint8Array(c.path.endsWith('.mp4') ? 9 * 1024 * 1024 : 1000))
     if (c.url.hostname === 'graph.facebook.com') return meta(c)
     if (c.url.hostname.endsWith('linkedin.com')) return linkedin(c)
+    if (c.url.hostname.endsWith('googleapis.com')) return google(c)
     throw new Error(`Unexpected address: ${c.url.hostname}`)
   }
 
@@ -165,6 +174,38 @@ export function fakePlatforms() {
       return new Response(null, { status: 201, headers: { 'x-restli-id': `urn:li:share:${id('')}` } })
     }
     return Response.json({ message: `Unknown path ${c.path}` }, { status: 404 })
+  }
+
+  let sending: any
+  function google(c: Call): Response {
+    if (c.url.hostname === 'oauth2.googleapis.com') {
+      if (c.params.client_secret !== GOOGLE_APP.secret) return Response.json({ error: 'invalid_client', error_description: 'Unauthorized' }, { status: 401 })
+      const first = c.params.grant_type === 'authorization_code'
+      if (first ? c.params.code !== 'good-code' : c.params.refresh_token !== TOKENS.google) {
+        return Response.json({ error: 'invalid_grant', error_description: `Bad Request ${c.params.code ?? c.params.refresh_token}` }, { status: 400 })
+      }
+      return Response.json({ access_token: TOKENS.googleHour, expires_in: 3599, scope: 'https://www.googleapis.com/auth/youtube.force-ssl', token_type: 'Bearer',
+        ...(first && { refresh_token: TOKENS.google, ...state.google }) })
+    }
+    if (c.headers.get('authorization') !== `Bearer ${TOKENS.googleHour}`) return googleError(401, 'authError')
+    if (c.path === '/youtube/v3/channels') return Response.json({ items: state.channels })
+    if (c.path === '/upload/youtube/v3/videos') {
+      if (c.method === 'POST') {
+        sending = { ...c.json, size: Number(c.headers.get('x-upload-content-length')) }
+        return new Response(null, { status: 200, headers: { location: 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&upload_id=u1' } })
+      }
+      if (c.params.upload_id !== 'u1' || c.bytes !== sending.size) return googleError(400, 'badContent')
+      const made = id('video-')
+      state.videos.set(made, { snippet: sending.snippet, status: { ...sending.status, uploadStatus: 'uploaded' }, bytes: c.bytes })
+      return Response.json({ id: made })
+    }
+    const video = state.videos.get(c.params.id ?? c.json?.id)
+    if (c.path === '/youtube/v3/videos' && c.method === 'GET') return Response.json({ items: video ? [{ status: video.status }] : [] })
+    if (c.path === '/youtube/v3/videos' && c.method === 'PUT' && video) {
+      video.status = { embeddable: false, publicStatsViewable: false, ...c.json.status, uploadStatus: video.status.uploadStatus }
+      return Response.json({ id: c.json.id, status: video.status })
+    }
+    return googleError(404, 'videoNotFound')
   }
 
   return { fetcher, calls, state }

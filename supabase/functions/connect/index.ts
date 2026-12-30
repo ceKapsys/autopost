@@ -12,6 +12,6 @@ const server = supabaseBackend(url, key('SUPABASE_SECRET_KEYS'))
 Deno.serve(connectEndpoint({
   asUser: supabaseRpc(url, key('SUPABASE_PUBLISHABLE_KEYS')),
   asServer: (fn, args) => server.rpc(fn, args),
-  secrets: Object.fromEntries(['META_APP_ID', 'META_APP_SECRET', 'META_CONFIG_ID', 'LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET']
-    .map(n => [n, Deno.env.get(n)?.trim() || undefined])),
+  secrets: Object.fromEntries(['META_APP_ID', 'META_APP_SECRET', 'META_CONFIG_ID', 'LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET',
+    'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'].map(n => [n, Deno.env.get(n)?.trim() || undefined])),
 }))

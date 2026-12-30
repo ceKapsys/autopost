@@ -101,8 +101,8 @@ If sending the file fails because the network is blocked, allow your Supabase ad
 Claude's settings for network access, or use a public address.
 
 Real accounts work the same way as test accounts. Connect them first: [Facebook and Instagram](META_SETUP.md),
-[LinkedIn](LINKEDIN_SETUP.md). Claude never sees their keys. For LinkedIn, Claude can draft and propose a time, but the
-post goes out only when you press **Post now**, and Claude cannot see LinkedIn comments.
+[LinkedIn](LINKEDIN_SETUP.md), [YouTube](YOUTUBE_SETUP.md). Claude never sees their keys. For LinkedIn, Claude can draft and propose a time, but the
+post goes out only when you press **Post now**, and Claude cannot see comments on LinkedIn or YouTube.
 
 You can give each account its own photos: "Use the first two photos on Instagram and only the first on Facebook." Claude gets
 a link to look at each file, and reads what each version still needs. Changing the photos of an approved post removes

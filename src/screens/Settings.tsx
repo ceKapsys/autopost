@@ -45,13 +45,20 @@ export function Settings() {
         <div className="space-y-10">
           <Part id="connect" title="Connect accounts">
             <div className="sheet flex flex-wrap items-center gap-x-6 gap-y-3 p-5 max-md:p-4">
-              <p className="min-w-60 flex-1 text-pretty">You sign in on Facebook or LinkedIn itself. Your password never reaches this app.</p>
+              <p className="min-w-60 flex-1 text-pretty">You sign in on Facebook, LinkedIn or Google itself. Your password never reaches this app.</p>
               {load.data?.length === 0 ? <p className="text-muted-foreground">Add a brand below first.</p> : (
                 <div className="flex flex-wrap gap-2">
                   <ConnectButton provider="meta" label="Connect Facebook and Instagram" main />
                   <ConnectButton provider="linkedin" label="Connect LinkedIn" main />
+                  <ConnectButton provider="youtube" label="Connect YouTube" main />
                 </div>
               )}
+              {/* YouTube asks every app that uses its API to show these two. */}
+              <p className="basis-full text-sm text-muted-foreground">
+                YouTube is connected through YouTube API Services. By connecting it, you accept the{' '}
+                <a className="underline underline-offset-4" href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube Terms of Service</a> and the{' '}
+                <a className="underline underline-offset-4" href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google Privacy Policy</a>.
+              </p>
             </div>
           </Part>
           <Part id="brands" title="Brands" side={!adding && <Button variant="outline" onClick={() => setAdding(true)}><Plus aria-hidden />Add brand</Button>}>

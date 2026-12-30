@@ -2,10 +2,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { BadToken, databaseError, type Rpc } from '../functions/_shared/rpc'
 import { connectEndpoint, META_SCOPES, type Secrets } from '../functions/connect/connect'
 import { type Actor, as, claims, type Db, openDb, OWNER, STRANGER } from './db'
-import { APP, fakePlatforms, IG, LINKEDIN_APP, TOKENS } from './fake'
+import { APP, fakePlatforms, GOOGLE_APP, googleError, IG, LINKEDIN_APP, TOKENS } from './fake'
 
 const HOME = 'https://dash.example.test/connect'
-const SECRETS: Secrets = { META_APP_ID: APP.id, META_APP_SECRET: APP.secret, LINKEDIN_CLIENT_ID: LINKEDIN_APP.id, LINKEDIN_CLIENT_SECRET: LINKEDIN_APP.secret }
+const SECRETS: Secrets = { META_APP_ID: APP.id, META_APP_SECRET: APP.secret, LINKEDIN_CLIENT_ID: LINKEDIN_APP.id, LINKEDIN_CLIENT_SECRET: LINKEDIN_APP.secret,
+  GOOGLE_CLIENT_ID: GOOGLE_APP.id, GOOGLE_CLIENT_SECRET: GOOGLE_APP.secret }
+type Provider = 'meta' | 'linkedin' | 'youtube'
 let db: Db, fake: ReturnType<typeof fakePlatforms>, endpoint: (r: Request) => Promise<Response>
 let brand: string, answers: string[], logged: string[]
 
@@ -25,11 +27,11 @@ async function ask(who: string | null, body: unknown) {
   answers.push(text)
   return { status: r.status, ...JSON.parse(text) } as { status: number; error?: string; url: string; found: number; missing: string[] }
 }
-const start = async (provider: 'meta' | 'linkedin' = 'meta', who = 'human') => {
+const start = async (provider: Provider = 'meta', who = 'human') => {
   const r = await ask(who, { action: 'start', provider, redirect: HOME })
   return r.url ? new URL(r.url) : r
 }
-const signIn = async (provider: 'meta' | 'linkedin' = 'meta') => {
+const signIn = async (provider: Provider = 'meta') => {
   const url = await start(provider) as URL
   return ask('human', { action: 'finish', state: url.searchParams.get('state'), code: 'good-code' })
 }
@@ -56,7 +58,7 @@ afterEach(async () => {
   const seen = JSON.stringify([answers, logged, await found().catch(() => null), await accounts(), await db.q('select * from audit_log'), await call('human', 'export_backup')])
   await db.q('rollback')
   vi.restoreAllMocks()
-  for (const secret of [...Object.values(TOKENS), APP.secret, LINKEDIN_APP.secret, 'good-code']) expect(seen).not.toContain(secret)
+  for (const secret of [...Object.values(TOKENS), APP.secret, LINKEDIN_APP.secret, GOOGLE_APP.secret, 'good-code']) expect(seen).not.toContain(secret)
 })
 
 describe('connecting Facebook and Instagram', () => {
@@ -141,6 +143,43 @@ it('connects a LinkedIn profile, with the day it runs out', async () => {
   expect(await db.q('select weekday from schedule_slots order by 1')).toEqual([{ weekday: 1 }, { weekday: 3 }])
 })
 
+describe('YouTube', () => {
+  it('connects a channel with the lasting token, and without an end', async () => {
+    const url = await start('youtube') as URL
+    expect(url.origin + url.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth')
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ scope: 'https://www.googleapis.com/auth/youtube.force-ssl', access_type: 'offline', prompt: 'consent select_account', redirect_uri: HOME })
+    expect(await signIn('youtube')).toEqual({ status: 200, found: 1, missing: [] })
+    await choose()
+    expect(await accounts()).toEqual([expect.objectContaining({ platform: 'youtube', platform_id: 'UC1', name: 'আমার চ্যানেল', status: 'active', token_expires_at: null })])
+    expect(await secrets()).toEqual([TOKENS.google]) // not the one that ends after an hour
+  })
+
+  it('keeps a second channel next to the first', async () => {
+    await signIn('youtube'); await choose()
+    fake.state.channels = [{ id: 'UC2', snippet: { title: 'Second' } }]
+    await signIn('youtube'); await choose()
+    expect((await accounts()).map(a => a.platform_id).sort()).toEqual(['UC1', 'UC2'])
+  })
+
+  it('knows that the access of an app in testing ends', async () => {
+    fake.state.google = { refresh_token_expires_in: 604_799 }
+    await signIn('youtube'); await choose()
+    expect(((await accounts())[0].token_expires_at.getTime() - Date.now()) / 86_400_000).toBeCloseTo(7, 1)
+  })
+
+  it.each([
+    ['the box was not ticked', () => { fake.state.google = { scope: 'openid' } }, /tick the box/],
+    ['the access would not last', () => { fake.state.google = { refresh_token: undefined } }, /one hour only/],
+    ['there is no channel', () => { fake.state.channels = [] }, /no YouTube channel here/],
+    ['the API is not switched on', () => { fake.state.before = c => c.path === '/youtube/v3/channels'
+      ? googleError(403, 'accessNotConfigured', 'YouTube Data API v3 has not been used in project 1 before or it is disabled.') : undefined }, /has not been used in project/],
+  ])('says what to do when %s', async (_n, change, said) => {
+    change()
+    expect(await signIn('youtube')).toMatchObject({ status: 400, error: expect.stringMatching(said) })
+    expect(await secrets()).toEqual([])
+  })
+})
+
 describe('nobody else can connect anything', () => {
   it.each(['claude', 'stranger', 'anon', 'service'])('refuses %s', async who => {
     expect(await ask(who, { action: 'start', provider: 'meta', redirect: HOME })).toMatchObject({ status: 400, error: 'Not allowed.' })
@@ -191,7 +230,7 @@ describe('nobody else can connect anything', () => {
 })
 
 it('explains a refusal without repeating the secrets it holds', async () => {
-  for (const provider of ['meta', 'linkedin'] as const) {
+  for (const provider of ['meta', 'linkedin', 'youtube'] as const) {
     const state = (await start(provider) as URL).searchParams.get('state')
     const r = await ask('human', { action: 'finish', state, code: 'WRONG-CODE' })
     expect(r).toMatchObject({ status: 400, error: expect.stringMatching(/refused/) })
@@ -201,17 +240,18 @@ it('explains a refusal without repeating the secrets it holds', async () => {
 
 it('keeps the App Secret out of errors and logs when the network fails', async () => {
   fake.state.before = c => new Error(`error sending request for url (${c.url.href})`)
-  for (const provider of ['meta', 'linkedin'] as const) {
+  for (const provider of ['meta', 'linkedin', 'youtube'] as const) {
     const state = (await start(provider) as URL).searchParams.get('state')
     expect((await ask('human', { action: 'finish', state, code: 'good-code' })).status).toBeGreaterThanOrEqual(400)
   }
-  expect(fake.calls).toHaveLength(2) // afterEach then looks for the secrets in every answer and log line
+  expect(fake.calls).toHaveLength(3) // afterEach then looks for the secrets in every answer and log line
 })
 
 it('says exactly what to set up when a key is missing', async () => {
   endpoint = make({})
   expect((await ask('human', { action: 'start', provider: 'meta', redirect: HOME })).error).toMatch(/META_APP_ID and META_APP_SECRET.*Secrets.*META_SETUP/)
   expect((await ask('human', { action: 'start', provider: 'linkedin', redirect: HOME })).error).toMatch(/LINKEDIN_CLIENT_ID.*LINKEDIN_SETUP/)
+  expect((await ask('human', { action: 'start', provider: 'youtube', redirect: HOME })).error).toMatch(/GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.*Secrets.*YOUTUBE_SETUP/)
 })
 
 it('lets the browser ask first', async () => {

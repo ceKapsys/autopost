@@ -1,8 +1,8 @@
 import { inOrder, type Shown, SHOWN_COLUMNS } from './media'
 
 export type Status = 'draft' | 'pending_approval' | 'approved' | 'publishing' | 'published' | 'failed' | 'needs_check' | 'cancelled'
-export type Platform = 'facebook' | 'instagram' | 'linkedin'
-export const PLATFORM: Record<Platform, string> = { facebook: 'Facebook', instagram: 'Instagram', linkedin: 'LinkedIn' }
+export type Platform = 'facebook' | 'instagram' | 'linkedin' | 'youtube'
+export const PLATFORM: Record<Platform, string> = { facebook: 'Facebook', instagram: 'Instagram', linkedin: 'LinkedIn', youtube: 'YouTube' }
 export type Account = { id: string; name: string; platform: Platform; status: string; is_test: boolean }
 
 export type Target = {

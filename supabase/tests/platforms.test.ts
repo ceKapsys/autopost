@@ -1,15 +1,16 @@
-// The real adapters and the real database rules, against stand-ins for Meta and LinkedIn.
+// The real adapters and the real database rules, against stand-ins for Meta, LinkedIn and Google.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { platforms } from '../functions/_shared/accounts'
 import type { Backend } from '../functions/_shared/backend'
 import { runReplies, runSync } from '../functions/_shared/comments'
 import { littleText } from '../functions/_shared/linkedin'
 import { runWorker } from '../functions/_shared/worker'
+import { youtubeParts } from '../functions/_shared/youtube'
 import { type Actor, as, type Db, openDb, OWNER, type Row } from './db'
-import { APP, fakePlatforms, IG, metaError, PAGE, TOKENS } from './fake'
+import { APP, fakePlatforms, GOOGLE_APP, googleError, IG, metaError, PAGE, TOKENS } from './fake'
 
 let db: Db, fake: ReturnType<typeof fakePlatforms>, backend: Backend, real: ReturnType<typeof platforms>
-let brand: string, fb: string, ig: string, li: string
+let brand: string, fb: string, ig: string, li: string, yt: string
 let logged: string[]
 
 const call = async (who: Actor, fn: string, args: Record<string, unknown> = {}) => {
@@ -29,7 +30,7 @@ beforeEach(async () => {
   await db.q(`insert into private.allowed_emails values ('owner.test@example.test')`)
   fake = fakePlatforms()
   backend = { rpc: call.bind(null, 'service') as Backend['rpc'], deleteFiles: async () => {}, mediaUrl: async p => `https://files.example.test/${p}` }
-  real = platforms(backend, APP.secret, fake.fetcher)
+  real = platforms(backend, { meta: APP.secret, google: GOOGLE_APP }, fake.fetcher)
   brand = (await as(db, 'human', `insert into brands (name) values ('Test') returning id`))[0].id
   const add = async (platform: string, id: string, token: string, expires: string | null = null) => {
     const a = (await as(db, 'service', `insert into accounts (brand_id, platform, platform_id, name) values ($1, $2, $3, $4) returning id`, [brand, platform, id, platform]))[0].id
@@ -39,6 +40,7 @@ beforeEach(async () => {
   fb = await add('facebook', PAGE, TOKENS.page)
   ig = await add('instagram', IG, TOKENS.page)
   li = await add('linkedin', 'member-1', TOKENS.linkedin, '2027-06-01')
+  yt = await add('youtube', 'UC1', TOKENS.google)
 })
 afterEach(async () => {
   // Whatever happened in a test, no token may be left where anyone can read it.
@@ -46,7 +48,7 @@ afterEach(async () => {
     await db.q('select * from comment_sync'), await db.q('select * from audit_log'), await db.q('select * from accounts')])
   await db.q('rollback')
   vi.restoreAllMocks()
-  for (const secret of [...Object.values(TOKENS), APP.secret]) expect(seen).not.toContain(secret)
+  for (const secret of [...Object.values(TOKENS), APP.secret, GOOGLE_APP.secret]) expect(seen).not.toContain(secret)
 })
 
 const file = async (kind: 'jpg' | 'mp4' = 'jpg', alt = '') => (await as(db, 'human', `insert into media (brand_id, storage_path, mime_type, size_bytes, width, height, alt_text)
@@ -76,8 +78,8 @@ const breakTokens = (to: string) => db.q('select vault.update_secret(vault_secre
 const account = async (id: string) => (await db.q('select status from accounts where id = $1', [id]))[0].status
 
 describe('files for the platforms', () => {
-  it.each(['facebook', 'instagram', 'linkedin'] as const)('that storage cannot give a link to are tried again later, and nothing goes out: %s', async where => {
-    const id = await due({ facebook: fb, instagram: ig, linkedin: li }[where], 'Hi', [await file(where === 'facebook' ? 'mp4' : 'jpg')])
+  it.each(['facebook', 'instagram', 'linkedin', 'youtube'] as const)('that storage cannot give a link to are tried again later, and nothing goes out: %s', async where => {
+    const id = await due({ facebook: fb, instagram: ig, linkedin: li, youtube: yt }[where], 'Hi', [await file(where === 'facebook' || where === 'youtube' ? 'mp4' : 'jpg')])
     if (where === 'linkedin') await press(id)
     backend.mediaUrl = async () => { throw new Error('down') }
     await work()
@@ -209,6 +211,125 @@ describe('Instagram', () => {
     expect(await get(id)).toMatchObject({ status: 'published', platform_post_id: fake.state.igMedia[0].id })
     expect(asked('POST', '/media_publish')).toHaveLength(1)
   })
+})
+
+describe('YouTube', () => {
+  const video = () => [...fake.state.videos.values()][0]
+  const processed = (status: Record<string, string> = { uploadStatus: 'processed' }) => Object.assign(video().status, status)
+  /** Sends the file and lets YouTube finish with it. */
+  const uploaded = async (text = 'নতুন কালেকশন') => {
+    const id = await due(yt, text, [await file('mp4')])
+    expect(await work()).toEqual({ publishing: 1 })
+    return id
+  }
+
+  it('sends the video as private, and makes it public only once YouTube is ready with it', async () => {
+    const id = await uploaded('নতুন কালেকশন\n\nঈদের জন্য #eid\nhttps://example.com')
+    expect(video()).toEqual({ bytes: 9 * 1024 * 1024, snippet: { title: 'নতুন কালেকশন', description: 'ঈদের জন্য #eid\nhttps://example.com' },
+      status: { privacyStatus: 'private', uploadStatus: 'uploaded' } })
+    await next(id)
+    expect(await work()).toEqual({ publishing: 1 })
+    expect(video().status.privacyStatus).toBe('private')
+    processed(); await next(id)
+    expect(await work()).toEqual({ published: 1 })
+    // Whatever the change leaves out is switched off by YouTube, so these have to be named.
+    expect(video().status).toMatchObject({ privacyStatus: 'public', embeddable: true, publicStatsViewable: true })
+    expect((await get(id)).platform_post_id).toBe([...fake.state.videos.keys()][0])
+    expect(fake.state.videos.size).toBe(1)
+  })
+
+  it('stays private when everything is paused while YouTube works on it', async () => {
+    const id = await uploaded()
+    processed()
+    await db.q('update app_settings set paused = true')
+    await next(id); await work()
+    expect(video().status.privacyStatus).toBe('private')
+  })
+
+  it('leaves the questions about children and AI to the channel owner', async () => {
+    await uploaded()
+    for (const c of fake.calls) expect(JSON.stringify(c.json)).not.toMatch(/MadeForKids|containsSynthetic/)
+  })
+
+  it('tries again when the answer is lost, and still makes one public video', async () => {
+    const id = await uploaded()
+    processed()
+    fake.state.after = c => c.path === '/youtube/v3/videos' && c.method === 'PUT' ? new Error('gone') : undefined
+    await next(id)
+    expect(await work()).toEqual({ publishing: 1 })
+    fake.state.after = () => undefined
+    await next(id)
+    await work()
+    expect(await get(id)).toMatchObject({ status: 'published' })
+    expect(fake.state.videos.size).toBe(1)
+  })
+
+  it('finds a video that was published just before the worker stopped', async () => {
+    const id = await uploaded()
+    processed({ uploadStatus: 'processed', privacyStatus: 'public' })
+    await force(id, `status = 'needs_check', submit_started_at = now(), next_attempt_at = now()`)
+    await work()
+    expect(await get(id)).toMatchObject({ status: 'published', platform_post_id: [...fake.state.videos.keys()][0] })
+  })
+
+  it.each([
+    [{ uploadStatus: 'rejected', rejectionReason: 'copyright' }, /a copyright claim/], [{ uploadStatus: 'failed', failureReason: 'codec' }, /video format/],
+    [{ uploadStatus: 'deleted' }, /deleted/],
+  ])('says why YouTube could not use the video: %j', async (status, why) => {
+    const id = await uploaded()
+    processed(status as Record<string, string>); await next(id); await work()
+    expect(await get(id)).toMatchObject({ status: 'failed', last_error: expect.stringMatching(why) })
+  })
+
+  it('does not send a video twice that the owner deleted on YouTube', async () => {
+    const id = await uploaded()
+    fake.state.videos.clear(); await next(id); await work()
+    expect(await get(id)).toMatchObject({ status: 'failed', last_error: expect.stringMatching(/no longer on YouTube/) })
+    expect(fake.state.videos.size).toBe(0)
+  })
+
+  it('says so when YouTube keeps the video private', async () => {
+    const id = await uploaded()
+    processed(); await next(id)
+    fake.state.before = c => c.method === 'PUT' && c.path === '/youtube/v3/videos' ? Response.json({ status: { privacyStatus: 'private' } }) : undefined
+    await work()
+    expect(await get(id)).toMatchObject({ status: 'failed', last_error: expect.stringMatching(/left the video private/) })
+  })
+
+  it.each(['https://www.googleapis.com.evil.test/x', 'https://evil.test/www.googleapis.com/', 'http://www.googleapis.com/x', ''])('sends the file and the token to no other server: %s', async location => {
+    fake.state.before = c => c.path.startsWith('/upload/') ? new Response(null, { headers: { location } }) : undefined
+    const id = await due(yt, 'x', [await file('mp4')])
+    await work()
+    expect(await get(id)).toMatchObject({ status: 'failed' })
+    expect(fake.calls.filter(c => c.method === 'PUT')).toEqual([])
+  })
+
+  it('asks to connect again when Google ends the access', async () => {
+    const id = await due(yt, 'x', [await file('mp4')])
+    await breakTokens('1//REVOKED')
+    await work()
+    expect(await get(id)).toMatchObject({ status: 'failed', last_error: expect.stringMatching(/Connect it again/) })
+    expect(await account(yt)).toBe('needs_reconnect')
+  })
+
+  it.each([
+    [() => googleError(403, 'quotaExceeded'), 'publishing', /limit for today/], [() => googleError(400, 'uploadLimitExceeded'), 'publishing', /limit for today/],
+    [() => googleError(503, 'backendError'), 'publishing', /problem of its own/],
+    [() => googleError(400, 'invalidTitle', 'The title is not valid'), 'failed', /The title is not valid/],
+  ])('sorts a refusal: %#', async (answer, status, said) => {
+    fake.state.before = c => c.path.startsWith('/upload/') ? answer() : undefined
+    const id = await due(yt, 'x', [await file('mp4')])
+    await work()
+    const t = await get(id)
+    expect(t.last_error).toMatch(said)
+    expect(t.status).toBe(status)
+    expect(await account(yt)).toBe('active')
+  })
+
+  it.each([
+    ['Title', { title: 'Title', description: '' }], ['\n  Title \r\n\r\n Text\nmore \n', { title: 'Title', description: 'Text\nmore' }],
+    ['', { title: '', description: '' }],
+  ])('splits %j into a title and a description', (text, parts) => expect(youtubeParts(text)).toEqual(parts))
 })
 
 describe('LinkedIn', () => {
@@ -345,8 +466,8 @@ describe('comments', () => {
     expect((await db.q('select count(*)::int n from comments where post_target_id is not null'))[0].n).toBe(3)
   })
 
-  it('never asks LinkedIn, even when it is the only account', async () => {
-    await db.q(`update accounts set status = 'disconnected' where platform <> 'linkedin'`)
+  it('never asks LinkedIn or YouTube, even when they are the only accounts', async () => {
+    await db.q(`update accounts set status = 'disconnected' where platform not in ('linkedin', 'youtube')`)
     expect(await sync()).toEqual({ accounts: 0, comments: 0, failed: 0 })
     expect(fake.calls).toEqual([])
   })

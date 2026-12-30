@@ -232,7 +232,7 @@ applies to every address on that domain. Use the new address below.
 2. Run `npm run check -- https://YOUR-ADDRESS`. Every line should say `ok`.
 3. Sign in there on your phone and add it to your home screen.
 4. In your Meta app, change the three legal links under **App settings > Basic** and the redirect address. In your
-   LinkedIn app, change the redirect address.
+   LinkedIn app and your Google client, change the redirect address.
 
 **5. Take the database out of Vercel.** Only needed if it was made through Vercel's Supabase integration. To
 find out, open **Integrations** in Vercel: if Supabase has a `billable` badge, treat it as made by Vercel. The address,

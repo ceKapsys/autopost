@@ -1,4 +1,5 @@
 import { MEDIA_LIMITS } from '../../supabase/functions/_shared/limits.ts'
+import { youtubeParts } from '../../supabase/functions/_shared/youtube.ts'
 import { cn } from 'cn'
 import { ArrowUp, Check, ImagePlus, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -19,7 +20,7 @@ import { formatInZone, toLocal, toUtc } from '../lib/time'
 import { type Account, LOCKED, type Platform, PLATFORM, type Status } from '../lib/types'
 import { useAction } from '../lib/useAction'
 import { message, useLoad } from '../lib/useLoad'
-import { StatusBadge, Thumb } from '../PostCard'
+import { StatusBadge, Thumb, Words } from '../PostCard'
 import { Empty, ErrorNote, Field, Loaded, Note, Page, SectionTitle } from '../ui'
 
 type Version = {
@@ -33,8 +34,10 @@ type Version = {
 type Form = { title: string; text: string; link: string; media: Media[]; versions: Record<string, Version> }
 type Loaded = { brand: Brand; accounts: Account[]; form: Form; slots: Record<string, string[]>; storage: number }
 
+/** On YouTube, the title: it is the one people run into. */
 const LIMIT: Record<Platform, number> = {
   facebook: MEDIA_LIMITS.facebook_text, instagram: MEDIA_LIMITS.instagram_text, linkedin: MEDIA_LIMITS.linkedin_text,
+  youtube: MEDIA_LIMITS.youtube_title,
 }
 const same = (a: Media[], b: Media[]) => JSON.stringify(a.map(m => [m.id, m.alt_text])) === JSON.stringify(b.map(m => [m.id, m.alt_text]))
 const ACCOUNT_COLUMNS = 'id, name, platform, status, is_test'
@@ -194,7 +197,7 @@ function Editor({ id, data, saved }: { id?: string; data: Loaded; saved?: () => 
             </Field>
             {accounts.some(a => a.platform === 'facebook') && (
               <Field label="Link (Facebook only)" hint={form.link && chosen.some(a => a.platform !== 'facebook')
-                && 'On LinkedIn, write the link in the text. Instagram does not make links in captions work.'}>
+                && 'On LinkedIn and YouTube, write the link in the text. Instagram does not make links in captions work.'}>
                 <Input type="url" placeholder="https://" value={form.link} onChange={e => set({ link: e.target.value })} />
               </Field>
             )}
@@ -325,7 +328,8 @@ function VersionEditor({ account, version: v, form, brand, slots, change, change
   const fixed = LOCKED.includes(v.status as Status)
   const limit = LIMIT[account.platform]
   // Counted like the database does: one emoji is one character.
-  const length = [...v.own ?? form.text].length
+  const text = v.own ?? form.text
+  const length = [...account.platform === 'youtube' ? youtubeParts(text).title : text].length
 
   return (
     <section className="space-y-3 p-5 max-md:p-4" aria-label={account.name}>
@@ -337,7 +341,7 @@ function VersionEditor({ account, version: v, form, brand, slots, change, change
         </label>
         {v.on && (
           <p className={cn('text-sm tabular-nums max-sm:hidden', length > limit ? 'font-medium text-stop' : 'text-muted-foreground')}>
-            {length.toLocaleString('en')} of {limit.toLocaleString('en')} characters
+            {account.platform === 'youtube' && 'Title: '}{length.toLocaleString('en')} of {limit.toLocaleString('en')} characters
           </p>
         )}
         {v.status && <StatusBadge status={v.status} />}
@@ -360,6 +364,9 @@ function VersionEditor({ account, version: v, form, brand, slots, change, change
           {account.platform === 'linkedin' && (
             <p className="text-sm text-muted-foreground">LinkedIn does not allow automatic posting. At this time the post waits on Today, and you press Post now.</p>
           )}
+          {account.platform === 'youtube' && (
+            <p className="text-sm text-muted-foreground">Needs one video. The first line of the text is the title on YouTube, and the rest is the description. A square or upright video of up to 3 minutes becomes a Short.</p>
+          )}
           <Tick checked={v.own !== null} onChange={on => change({ own: on ? form.text : null })}>Use different text for this account</Tick>
           {v.own !== null && (
             <Textarea className="min-h-32" aria-label={`Text for ${account.name}`} value={v.own} onChange={e => change({ own: e.target.value })} />
@@ -378,7 +385,7 @@ function Preview({ account, text, link, files, mark }: { account: Account; text:
       {files.map(m => <Thumb key={m.id} item={m} playable className={cn('max-h-96 min-h-24 shrink-0 snap-start', files.length > 1 ? 'w-4/5' : 'w-full')} />)}
     </div>
   )
-  const words = text && <p className="leading-relaxed break-words whitespace-pre-line">{text}</p>
+  const words = <Words platform={account.platform} text={text} />
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3 border-b pb-3">
@@ -386,7 +393,7 @@ function Preview({ account, text, link, files, mark }: { account: Account; text:
         {mark}
       </div>
       <div className="space-y-3 lg:max-h-[calc(100dvh-26rem)] lg:min-h-24 lg:overflow-y-auto">
-        {account.platform === 'instagram' ? <>{picture}{words}</> : <>{words}{picture}</>}
+        {account.platform === 'instagram' || account.platform === 'youtube' ? <>{picture}{words}</> : <>{words}{picture}</>}
         {account.platform === 'facebook' && link && <p className="text-sm break-all text-primary">{link}</p>}
         {!text && !picture && !link && <p className="text-muted-foreground">Nothing to show yet</p>}
       </div>

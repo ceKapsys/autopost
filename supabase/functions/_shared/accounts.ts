@@ -8,9 +8,13 @@ import { graph } from './meta.ts'
 import { mockComments, mockPlatform } from './mock.ts'
 import { type Platform, PlatformError } from './platform.ts'
 import type { Pick } from './worker.ts'
+import { type GoogleKeys, youtube } from './youtube.ts'
+
+/** What the owner's own apps at Meta and Google use to prove who they are. */
+export interface AppKeys { meta?: string; google?: GoogleKeys }
 
 /** Chooses who carries out a job: the stand-in for test accounts, or the real platform with that account's token. */
-export function platforms(db: Backend, metaSecret?: string, fetcher?: Fetch) {
+export function platforms(db: Backend, { meta, google = {} }: AppKeys = {}, fetcher?: Fetch) {
   const token = async (account: string) => {
     const t = await db.rpc<string | null>('get_account_token', { p_account: account })
     if (!t) throw new PlatformError('reconnect', 'This account is not connected. Connect it in Settings, then reschedule this.')
@@ -25,7 +29,8 @@ export function platforms(db: Backend, metaSecret?: string, fetcher?: Fetch) {
     const real = async (): Promise<Platform> => {
       const t = await token(job.account_id)
       if (job.platform === 'linkedin') return linkedin(t, link, fetcher)
-      return (job.platform === 'instagram' ? instagram : facebook)(graph(t, metaSecret, fetcher), link)
+      if (job.platform === 'youtube') return youtube(t, google, link, fetcher)
+      return (job.platform === 'instagram' ? instagram : facebook)(graph(t, meta, fetcher), link)
     }
     return {
       prepare: async j => (await real()).prepare(j),
@@ -38,8 +43,8 @@ export function platforms(db: Backend, metaSecret?: string, fetcher?: Fetch) {
   const comments: PickComments = account => {
     if (account.is_test) return mockComments(db)
     const real = async (): Promise<CommentPlatform> => {
-      if (account.platform === 'linkedin') throw new PlatformError('permanent', 'LinkedIn does not let apps read or answer comments.')
-      const g = graph(await token(account.account_id), metaSecret, fetcher)
+      if (account.platform === 'linkedin' || account.platform === 'youtube') throw new PlatformError('permanent', 'Comments on this platform are not read here.')
+      const g = graph(await token(account.account_id), meta, fetcher)
       return account.platform === 'instagram' ? instagramComments(g) : facebookComments(g)
     }
     return {
