@@ -1,4 +1,5 @@
 import { ToolError } from '../_shared/rpc.ts'
+import { youtubeParts } from '../_shared/youtube.ts'
 
 /** What mcp_ask_approval gives back: exactly what would go out. */
 export interface Question {
@@ -9,7 +10,7 @@ export interface Question {
   }[]
 }
 
-const NAMES: Record<string, string> = { facebook: 'Facebook', instagram: 'Instagram', linkedin: 'LinkedIn' }
+const NAMES: Record<string, string> = { facebook: 'Facebook', instagram: 'Instagram', linkedin: 'LinkedIn', youtube: 'YouTube' }
 const MOST = 3900 // Claude shows 4,000 characters at most
 
 /** The text of the form. The owner must see everything that would be published, so nothing is cut off. */
@@ -26,7 +27,8 @@ export function formText(q: Question): string {
   for (const v of q.versions) {
     const time = v.by_hand ? `${v.local_time}, after you press "Post now" in the dashboard`
       : v.now ? 'at once' : `${v.local_time} (${v.timezone})`
-    parts.push(`${NAMES[v.platform] ?? v.platform}: ${v.account}\nGoes out: ${time}` + (texts.size > 1 ? `\n\n${v.text}` : '')
+    parts.push(`${NAMES[v.platform] ?? v.platform}: ${v.account}\nGoes out: ${time}` + (v.platform === 'youtube' ? `\nTitle on YouTube: ${youtubeParts(v.text).title}` : '')
+      + (texts.size > 1 ? `\n\n${v.text}` : '')
       + (shown.size > 1 ? `\n\n${files(v)}` : ''))
   }
   if (texts.size === 1) parts.push(q.versions[0].text)

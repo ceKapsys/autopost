@@ -105,7 +105,7 @@ function AccountRow({ account: a, reload }: { account: Row; reload: () => Promis
         <Note tone={over ? 'stop' : 'wait'} className="flex flex-wrap items-center gap-3">
           <p className="min-w-56 flex-1">{over ? 'The connection has ended. Nothing is sent until you connect again.'
             : `The connection ends on ${formatDay(a.token_expires_at!.slice(0, 10), { day: 'numeric', month: 'long' })}. Connect again before then.`}</p>
-          <ConnectButton provider={a.platform === 'linkedin' ? 'linkedin' : 'meta'} label="Connect again" />
+          <ConnectButton provider={a.platform === 'linkedin' || a.platform === 'youtube' ? a.platform : 'meta'} label="Connect again" />
         </Note>
       )}
       <ul aria-label="Weekly posting times" className="grid gap-px overflow-hidden rounded-xl border bg-border md:grid-cols-7">

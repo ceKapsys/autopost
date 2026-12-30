@@ -145,20 +145,54 @@ Checked 25 December 2026. For the owner's own profile only. Nothing here has bee
 | "Posts can contain up to 3,000 characters" | Confirmed 25 December 2026 for the website; the developer pages give no number | [Help](https://www.linkedin.com/help/linkedin/answer/a528176) | Used as the limit |
 | Several photos: 2 to 20, no video among them, under 36,152,320 pixels each. A video: MP4 only, 3 seconds to 30 minutes, 75 KB to 500 MB | Confirmed 25 December 2026 | [Several photos](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/multiimage-post-api), [videos](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/videos-api) | A MOV video is refused for LinkedIn before approval |
 
+## YouTube
+
+Checked 30 December 2026. For the owner's own channels only. Nothing here has been tried with a real channel yet. The steps
+are in [YOUTUBE_SETUP.md](YOUTUBE_SETUP.md).
+
+| Fact | Status | Source | Effect |
+|---|---|---|---|
+| Uploads from unverified projects "are no longer restricted to private viewing mode", since 2 November 2026 | Confirmed | [Revision history](https://developers.google.com/youtube/v3/revision_history) | No review by Google is needed |
+| 100 uploads a day, and 10,000 units a day for the rest | Confirmed | [Getting started](https://developers.google.com/youtube/v3/getting-started) | A post uses 1 upload and about 55 units, if a change to a video still costs 50 |
+| No price, card or billing account is named on any page read | **Not stated either way** | [Getting started](https://developers.google.com/youtube/v3/getting-started), [projects](https://docs.cloud.google.com/resource-manager/docs/creating-managing-projects) | The guide says to stop if a screen asks for a card |
+| A **Personal** app needs no verification, shows no warning, has no 7-day end, and works only for the Google account that made it. It cannot be changed later | Confirmed | [Audience](https://support.google.com/cloud/answer/15549945) | Recommended in the guide |
+| An app in **Testing** loses its access after 7 days | Confirmed | [Audience](https://support.google.com/cloud/answer/15549945) | The dashboard shows the end date when Google gives one |
+| Whether a **Personal** app can use several channels of one Google account, and that Google asks which channel | **Unconfirmed**; no page read says so | | The first real sign-in answers it |
+| Lasting access ends after 6 months without use | Confirmed | [OAuth](https://developers.google.com/identity/protocols/oauth2) | Then the account asks to be connected again |
+| "you must not automate or trigger views, uploads, comments, likes, dislikes, or other actions without the user's prior specific and express consent" | Confirmed | [Developer policies, III.I.2](https://developers.google.com/youtube/terms/developer-policies) | The owner's approval of each post is that consent. Without it nothing is sent, not even as private |
+| "Promoting your own business … by uploading original audiovisual content" is a permitted use | Confirmed | Same page, III.G.2 | Fits this tool |
+| The app must link to YouTube's terms, say in its own terms that they apply, and name YouTube API Services and Google's privacy policy in its privacy policy | Confirmed | Same page, III.A | Done in Settings and on the policy pages |
+| Stored channel data must be refreshed or deleted after 30 days | Confirmed | Same page, III.E.4 | Kept: the channel's name and ID, and the IDs of our own videos. The name is refreshed when the channel is connected again. Comments are not collected |
+| Title 100 characters, description 5,000, neither with `<` or `>` | Confirmed | [Videos](https://developers.google.com/youtube/v3/docs/videos) | Checked before approval. The first line of the text is the title |
+| Changing `status` switches off `embeddable` and `publicStatsViewable` when they are left out, but keeps the answers about children and AI | Confirmed | [Update](https://developers.google.com/youtube/v3/docs/videos/update) | The adapter names the first two, and never answers the others for the owner |
+| Making a video public needs `youtube.force-ssl` or wider; `youtube.upload` is not enough | Confirmed | Same page | That scope is asked for, because videos go up as private first |
+| Square or upright videos of up to 3 minutes become Shorts | Confirmed | [YouTube Help](https://support.google.com/youtube/answer/15424877) | Said in the editor |
+| Google shows the client secret once, and deletes clients unused for 6 months | Confirmed | [Clients](https://support.google.com/cloud/answer/15549257) | In the guide |
+
+## X
+
+Checked 30 December 2026. **Not built, because it is not free.**
+
+| Fact | Source | Effect |
+|---|---|---|
+| "The X API uses pay-per-usage pricing", and credits are bought "upfront". No free plan is named | [Pricing](https://docs.x.com/x-api/getting-started/pricing) | Against the rule of no new cost |
+| $0.015 for each post, $0.200 for each post with a link. No price for uploading photos is stated | Same page | 30 posts a month: $0.45 without links, $6.00 with links |
+| One-time free credits need a first purchase with a card, and end after 3 months | [Free credits](https://docs.x.com/x-api/getting-started/free-credits.md) | Not a free plan |
+| "Never post identical or substantially similar content across" several accounts | [Developer policy](https://docs.x.com/developer-terms/policy) | Two brands could not share a text there |
+| A link can open X with the text already filled in, and the person presses Post | [Web intent](https://docs.x.com/x-for-websites/post-button/guides/web-intent) | A free way by hand, for text and links but not photos |
+
 ## Other platforms
 
-Checked 25 December 2026. Of these, only the LinkedIn profile is built.
+Checked 25 December 2026. Of these, only the LinkedIn profile and YouTube are built.
 
 | Platform | Fact | Source | Effect |
 |---|---|---|---|
 | Facebook personal profile | Creating a post on a person's feed: "You can't perform this operation on this endpoint" | [User feed](https://developers.facebook.com/docs/graph-api/reference/user/feed) | Not possible. Use a Page in your own name, or share by hand |
 | Instagram, your own account | Needs a professional account, "a business or creator"; Standard Access is enough for an account you manage | [Overview](https://developers.facebook.com/docs/instagram-platform/overview) | Works like a business account, linked to a Page |
 | Threads profile | An app tester can allow posting and replies "at any time", without App Review; 250 posts a day; access lasts 60 days and can be renewed | [Get started](https://developers.facebook.com/docs/threads/get-started), [overview](https://developers.facebook.com/docs/threads/overview) | Possible. From 22 March 2027 only for public profiles of adults |
-| YouTube | Since 2 November 2026, uploads from unverified projects "are no longer restricted to private viewing mode" | [Revision history](https://developers.google.com/youtube/v3/revision_history), [Audits](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits) | Possible without a review |
-| YouTube | 100 uploads a day; 10,000 other units a day, with 1 for reading comments and 50 for each reply | [Quota](https://developers.google.com/youtube/v3/determine_quota_cost) | Far above our use |
-| YouTube | "Personal mode apps do not require OAuth app verification", and only the Google account that made the app can sign in | [Google Cloud help](https://support.google.com/cloud/answer/15549945) | Fits one owner. Not stated: whether it works for every account type |
+| YouTube | Videos on the owner's own channels | [YouTube](#youtube) | Built |
+| YouTube | Comments cost 1 unit to read and 50 for each reply, of 10,000 a day. Stored comments must be refreshed or deleted after 30 days | [Quota](https://developers.google.com/youtube/v3/determine_quota_cost), [policies](https://developers.google.com/youtube/terms/developer-policies) | Possible, not built |
 | YouTube | Community posts are open to launch partners only until 2027 | [Revision history](https://developers.google.com/youtube/v3/revision_history) | Videos only |
-| YouTube | Cost or a card is not mentioned on the pages read | Same pages | Confirm before building |
 | LinkedIn profile | "Share on LinkedIn" gives `w_member_social` to every developer "without special approval" | [Access](https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access) | Built: see [LinkedIn](#linkedin) |
 | LinkedIn profile | `r_member_social` is closed: "We're not accepting access requests" | [Community Management](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-overview) | Comments cannot be read |
 | LinkedIn | Access lasts 60 days; automatic renewal is described for approved partners only | [Refresh tokens](https://learn.microsoft.com/en-us/linkedin/shared/authentication/programmatic-refresh-tokens) | Reconnect by hand every 60 days |

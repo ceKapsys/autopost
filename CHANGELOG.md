@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **YouTube.** Connect your own channels and publish one video for each post, at its time. The first line of the text is the
+  title. A video goes up as private and becomes public only when the approved post is sent. Comments on YouTube are not
+  collected. Set it up with [docs/YOUTUBE_SETUP.md](docs/YOUTUBE_SETUP.md). Needs the migrations `20270101001400_youtube.sql`
+  and `20270101001500_youtube_rules.sql`, all functions deployed again, and the secrets `GOOGLE_CLIENT_ID` and
+  `GOOGLE_CLIENT_SECRET`.
 - **Photos and videos from an MCP client.** Claude can send a file or import one from a public address, and attach files in
   order to each version of a post, so accounts can have different photos. New tools: `request_media_upload`,
   `confirm_media_upload`, `import_media_from_url`, `list_media` and `delete_media`. They replace `create_upload_link`,

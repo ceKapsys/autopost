@@ -146,6 +146,7 @@ Open the address on your phone, sign in, and add it to your home screen.
 
 - [Facebook and Instagram](META_SETUP.md)
 - [LinkedIn](LINKEDIN_SETUP.md)
+- [YouTube](YOUTUBE_SETUP.md)
 - [Claude and Claude Duet](DUET_SETUP.md)
 
 You can do these in any order, and later.

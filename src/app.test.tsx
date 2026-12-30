@@ -318,6 +318,9 @@ describe('connecting accounts', () => {
     state.connect = new Error('Not set up yet: add LINKEDIN_CLIENT_ID')
     await userEvent.click(screen.getByRole('button', { name: 'Connect LinkedIn' }))
     expect((await screen.findByRole('alert')).textContent).toMatch(/LINKEDIN_CLIENT_ID/)
+    await userEvent.click(screen.getByRole('button', { name: 'Connect YouTube' }))
+    expect(state.calls.at(-1)).toEqual(['connect', { action: 'start', provider: 'youtube', redirect: `${window.location.origin}/connect` }])
+    expect(screen.getByRole('link', { name: 'YouTube Terms of Service' }).getAttribute('href')).toBe('https://www.youtube.com/t/terms')
   })
 
   it('uses the answer once, and connects only what gets a brand', async () => {
@@ -366,6 +369,18 @@ it('counts LinkedIn characters and says that the owner has to press', async () =
   open('/compose')
   expect(await screen.findByText('0 of 3,000 characters')).toBeTruthy()
   expect(screen.getByText(/LinkedIn does not allow automatic posting/)).toBeTruthy()
+})
+
+it('shows the first line as the title on YouTube, and counts it', async () => {
+  state.rows.brands = BRANDS.slice(0, 1)
+  state.rows.accounts = [{ id: 'y', name: 'Channel', platform: 'youtube', status: 'active', is_test: false }]
+  open('/compose')
+  const version = within(await screen.findByRole('region', { name: 'Channel' }))
+  expect(version.getByText(/first line of the text is the title on YouTube/)).toBeTruthy()
+  await userEvent.type(screen.getByRole('textbox', { name: 'Text' }), 'ঈদ অফার{enter}{enter}Free delivery')
+  expect(version.getByText('Title: 7 of 100 characters')).toBeTruthy()
+  expect(screen.getByText('ঈদ অফার').tagName).toBe('P')
+  expect(screen.getByText('Free delivery').tagName).toBe('P')
 })
 
 it('keeps different photos for one account apart from the shared ones', async () => {
