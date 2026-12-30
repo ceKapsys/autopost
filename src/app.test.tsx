@@ -337,11 +337,19 @@ describe('connecting accounts', () => {
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy()
   })
 
-  it('says so when the owner cancelled, or when nothing was found', async () => {
-    open('/connect?error=access_denied&error_description=x&state=s1')
-    expect((await screen.findByRole('alert')).textContent).toMatch(/did not allow access/)
+  it.each([
+    ['access_denied', /did not allow access/], ['user_cancelled_authorize', /did not allow access/],
+    ['unauthorized_scope_error', /missing a product.*Sign In with LinkedIn using OpenID Connect/],
+    ['server_error', /stopped the sign-in.*Its reason: server_error$/], ['Call 555 now', /so nothing was connected\.$/],
+  ])('says why the platform sent the owner back: %s', async (error, message) => {
+    open(`/connect?${new URLSearchParams({ error, error_description: 'Any text', state: 's1' })}`)
+    const { textContent } = await screen.findByRole('alert')
+    expect(textContent).toMatch(message)
+    expect(textContent).not.toMatch(/Any text|555/)
     expect(state.calls).toEqual([])
-    cleanup()
+  })
+
+  it('says so when nothing was found', async () => {
     open('/connect')
     expect(await screen.findByText('No accounts found')).toBeTruthy()
   })

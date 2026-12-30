@@ -64,7 +64,7 @@ at your profile yourself and answer the question.
 |---|---|
 | "Not set up yet" | A key from step 3 is missing or misspelled |
 | LinkedIn says the redirect address does not match | Step 2.2: it must be the same address you opened, with `/connect` |
-| LinkedIn refuses the scope | Step 2.1: one of the two products is missing |
+| "Your LinkedIn app is missing a product", or LinkedIn says "Bummer, something went wrong" and sends you back | Step 2.1: one of the two products is missing. Both must show as added on the **Products** tab |
 | "Connect it again" | 60 days are over, or access was removed on LinkedIn |
 | LinkedIn says the version is not active | LinkedIn retires versions after about a year. See the [runbook](RUNBOOK.md#once-a-year) |
 

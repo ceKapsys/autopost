@@ -32,6 +32,16 @@ const ALLOWED: Record<string, string> = {
   w_member_social: 'post to your LinkedIn profile',
 }
 
+/** Why the platform sent the owner back without a code. Its own longer text is not shown: anyone can write that into a link. */
+function refusal(error: string) {
+  if (['access_denied', 'user_cancelled_login', 'user_cancelled_authorize'].includes(error)) return 'You did not allow access, so nothing was connected.'
+  if (error === 'unauthorized_scope_error') {
+    return 'LinkedIn refused, because your LinkedIn app is missing a product. Open your app on LinkedIn, then Products, and request both ' +
+      '"Share on LinkedIn" and "Sign In with LinkedIn using OpenID Connect". Then connect again.'
+  }
+  return `The platform stopped the sign-in, so nothing was connected.${/^\w{1,60}$/.test(error) ? ` Its reason: ${error}` : ''}`
+}
+
 /** Facebook, LinkedIn and Google send the owner back here. */
 export function Connect() {
   const [params] = useSearchParams()
@@ -43,7 +53,7 @@ export function Connect() {
 
   const load = useLoad(async () => {
     const { code, state, error } = back.current
-    if (error) throw new Error('You did not allow access, so nothing was connected.')
+    if (error) throw new Error(refusal(error))
     if (code && state) {
       finishing.current ??= askConnect<{ missing: string[] }>({ action: 'finish', code, state })
     }
